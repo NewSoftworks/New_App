@@ -33,8 +33,9 @@ espeak-ng -v en-us -w /tmp/q.wav "what time is it"; paplay --device=mic /tmp/q.w
 new-assistant; sleep 4; shot 5-reopen
 ps aux | grep -E "new|helper" | grep -v grep | head
 cat ~/.config/New/log.txt; xwininfo -root -tree | grep -i -A3 "hey new"; xprop -name "Hey New" | grep -E "STATE|WM_HINTS|Client accepts"
-python3 .github/trial/helper.py linux
 kill $(pgrep -f /opt/new-assistant/new); sleep 2; pgrep -fa helper.py
+xdotool search --name Calculator windowactivate; sleep 1; xdotool key Escape
+python3 .github/trial/helper.py linux
 chmod +x release/*x64.AppImage; (APPIMAGE_EXTRACT_AND_RUN=1 ./release/New-*-linux-x64.AppImage > results/appimage.txt 2>&1 &) ; sleep 12; shot 6-appimage; ps aux | grep AppRun | head -3
 pkill -f appimage_extracted; sleep 1
 mkdir /tmp/p; tar -xzf release/New-*-linux-x64-portable.tar.gz -C /tmp/p; (/tmp/p/New/new-assistant > results/portable.txt 2>&1 &); sleep 10; ls -la /tmp/p/New; shot 7-portable

@@ -36,6 +36,7 @@
     "window.getTitle",
     "window.move",
     "window.setAlwaysOnTop",
+    "window.setBorderless",
     "window.setDraggableRegion",
     "window.setSize",
     "window.show",

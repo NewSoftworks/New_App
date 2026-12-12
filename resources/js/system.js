@@ -82,7 +82,7 @@ try { Start-Process $target -ErrorAction Stop; "Opened $target" } catch { "Could
 const MAX_FILE_CHARS = 20000;
 const MAX_FOLDER_ENTRIES = 200;
 
-export async function resolvePath(path) {
+async function resolvePath(path) {
   const trimmed = path.trim().replace(/^["']|["']$/g, '');
   const inHome = trimmed.replace(/^~[\\/]?/, '');
   if (!isWindows) return trimmed.startsWith('/') ? trimmed : `${await homeFolder()}/${inHome}`;

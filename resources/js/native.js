@@ -86,11 +86,16 @@ export async function setWindowMode(mode, onScreen = 0) {
   if (mode === 'overlay') screen = result;
 }
 
+export async function resizeWindow(width, height) {
+  await Neutralino.window.setSize({ width, height });
+  await Neutralino.window.setBorderless(true);
+}
+
 async function placeSettings({ work: [left, top, right, bottom] }) {
   const width = Math.min(SETTINGS_SIZE.width, right - left);
   const height = Math.min(SETTINGS_SIZE.height, bottom - top);
   await Neutralino.window.setAlwaysOnTop(false);
-  await Neutralino.window.setSize({ width, height });
+  await resizeWindow(width, height);
   await Neutralino.window.move(Math.round(left + (right - left - width) / 2), Math.round(top + (bottom - top - height) / 2));
 }
 

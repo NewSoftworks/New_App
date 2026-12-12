@@ -1,10 +1,11 @@
 import { completeBubble } from './bubble-styles.js';
 import { dataFolder, isWindows } from './platform.js';
+import { DEFAULT_WAKE_PHRASES } from './wakeword.js';
 
 const DEFAULT_SETTINGS = Object.freeze({
   configured: false,
   name: '',
-  wakePhrases: 'hey new, okay new',
+  wakePhrases: DEFAULT_WAKE_PHRASES,
   askFirst: true,
   city: '',
   permissions: { commands: true, files: true, apps: true, mouse: true, clipboard: true, web: true, youtube: true, calendar: true },

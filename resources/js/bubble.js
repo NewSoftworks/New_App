@@ -26,7 +26,7 @@ export function dressBubble(root, look) {
   for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
 }
 
-export function applyLook() {
+function applyLook() {
   const { bubble, light } = getSettings();
   dressBubble(overlay, bubble);
   cursor.style.setProperty('--cursor', bubble.cursor);

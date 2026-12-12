@@ -15,9 +15,13 @@ s.update(configured=True, name='Alex', greet=True); s['ai']['keys']['groq'] = 't
 json.dump(c, open(p, 'w'))
 P
 pkill -x New; sleep 2
-sqlite3 ~/Library/Application\ Support/com.apple.TCC/TCC.db "select service,client,auth_value from access" | head -30
+brew install --cask blackhole-2ch 2>&1 | tail -2; brew install switchaudio-osx 2>&1 | tail -1
+sudo killall coreaudiod; sleep 3; SwitchAudioSource -a; SwitchAudioSource -t output -s "BlackHole 2ch"; SwitchAudioSource -t input -s "BlackHole 2ch"
+for db in ~/Library/Application\ Support/com.apple.TCC/TCC.db "/Library/Application Support/com.apple.TCC/TCC.db"; do
+  for s in kTCCServiceMicrophone; do sudo sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) values ('$s','io.github.newsoftworks.new',0,2,3,1,'UNUSED',0)"; done
+done
 open /Applications/New.app; sleep 12; shot 2-idle
-say -v Samantha "hey new"; sleep 2; shot 3-wake
+for i in 1 2 3; do say -v Samantha "hey new"; sleep 1.5; shot "3-wake-$i"; sleep 5; done
 cat "$D/log.txt"
 osascript -e 'tell application "System Events" to name of first process whose frontmost is true'
 python3 .github/trial/helper.py mac

@@ -1,5 +1,5 @@
 import { getSettings } from './config.js';
-import { getScreen } from './native.js';
+import { getScreen, resizeWindow } from './native.js';
 
 const WIDTH = 980;
 const HEIGHT_SHARE = 0.7;
@@ -16,7 +16,7 @@ export async function fitBubbleWindow() {
   const [left, top, right, bottom] = work;
   const width = Math.min(WIDTH, right - left);
   const height = Math.round((bottom - top) * HEIGHT_SHARE);
-  await Neutralino.window.setSize({ width, height });
+  await resizeWindow(width, height);
   await Neutralino.window.setAlwaysOnTop(true);
   if (!overlay.classList.contains('visible')) return hideWindow();
 
