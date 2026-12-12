@@ -10,12 +10,12 @@ if [ -n "$running" ] && grep -qa helper.py "/proc/$running/cmdline" 2>/dev/null;
 fi
 
 missing=
-for tool in python3 xdotool parec pactl espeak-ng curl; do
+for tool in python3 xdotool xprop parec pactl espeak-ng curl; do
   command -v "$tool" >/dev/null || missing="$missing $tool"
 done
-python3 - <<'CHECK' 2>/dev/null || missing="$missing python3-gi (GTK 3, AT-SPI, GStreamer, cairo)"
-import cairo, gi
-for name, version in {'Gtk': '3.0', 'GdkX11': '3.0', 'Atspi': '2.0', 'Gst': '1.0'}.items():
+python3 - <<'CHECK' 2>/dev/null || missing="$missing python3-gi (GTK 3, AT-SPI, GStreamer)"
+import gi
+for name, version in {'Gtk': '3.0', 'Atspi': '2.0', 'Gst': '1.0'}.items():
     gi.require_version(name, version)
 CHECK
 if [ -n "$missing" ]; then

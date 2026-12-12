@@ -1,4 +1,5 @@
 import base64
+import ctypes
 import json
 import os
 import pathlib
@@ -11,14 +12,12 @@ import threading
 import time
 
 os.environ['GDK_BACKEND'] = 'x11'
-import cairo
 import gi
 
 gi.require_version('Gdk', '3.0')
-gi.require_version('GdkX11', '3.0')
 gi.require_version('Atspi', '2.0')
 gi.require_version('Gst', '1.0')
-from gi.repository import Atspi, Gdk, GdkX11, Gio, GLib, Gst
+from gi.repository import Atspi, Gdk, Gio, GLib, Gst
 
 APP_PID = int(sys.argv[1])
 TITLE = sys.argv[2]
@@ -50,14 +49,76 @@ def run(*args, text=None):
     return done.stdout
 
 
-def own_window():
-    for _ in range(100):
-        ids = subprocess.run(['xdotool', 'search', '--all', '--onlyvisible', '--pid', str(APP_PID), '--name', f'^{TITLE}$'],
-                             capture_output=True, text=True).stdout.split()
-        if ids:
-            return GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), int(ids[-1]))
-        time.sleep(0.1)
-    raise RuntimeError('The window of New was not found')
+class ClientMessage(ctypes.Structure):
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
+                ('window', ctypes.c_ulong), ('message', ctypes.c_ulong), ('format', ctypes.c_int), ('data', ctypes.c_long * 5),
+                ('rest', ctypes.c_byte * 96)]
+
+
+class Hints(ctypes.Structure):
+    _fields_ = [('flags', ctypes.c_long), ('input', ctypes.c_int), ('rest', ctypes.c_byte * 64)]
+
+
+class OwnWindow:
+    CLIENT_MESSAGE, MANAGER_EVENTS = 33, 0x180000
+    INPUT_SHAPE, INPUT_HINT = 2, 1
+
+    def __init__(self):
+        self.x11 = ctypes.CDLL('libX11.so.6')
+        self.shapes = ctypes.CDLL('libXext.so.6')
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XDefaultRootWindow.restype = self.x11.XInternAtom.restype = ctypes.c_ulong
+        self.display = ctypes.c_void_p(self.x11.XOpenDisplay(None))
+        self.root = ctypes.c_ulong(self.x11.XDefaultRootWindow(self.display))
+        self.ignore_errors = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)
+        self.x11.XSetErrorHandler(self.ignore_errors)
+
+    def find(self):
+        for _ in range(100):
+            ids = subprocess.run(['xdotool', 'search', '--all', '--onlyvisible', '--pid', str(APP_PID), '--name', f'^{TITLE}$'],
+                                 capture_output=True, text=True).stdout.split()
+            if ids:
+                self.id = int(ids[-1])
+                return self
+            time.sleep(0.1)
+        raise RuntimeError('The window of New was not found')
+
+    def atom(self, name):
+        return self.x11.XInternAtom(self.display, name.encode(), 0)
+
+    def set_states(self, on, *names):
+        for name in names:
+            event = ClientMessage(type=self.CLIENT_MESSAGE, window=self.id, message=self.atom('_NET_WM_STATE'), format=32)
+            event.data[:] = [int(on), self.atom(f'_NET_WM_STATE_{name}'), 0, 1, 0]
+            self.x11.XSendEvent(self.display, self.root, 0, ctypes.c_long(self.MANAGER_EVENTS), ctypes.byref(event))
+
+    def take_input(self, wanted):
+        window = ctypes.c_ulong(self.id)
+        self.x11.XSetWMHints(self.display, window, ctypes.byref(Hints(flags=self.INPUT_HINT, input=int(wanted))))
+        if wanted:
+            self.shapes.XShapeCombineMask(self.display, window, self.INPUT_SHAPE, 0, 0, ctypes.c_ulong(0), 0)
+        else:
+            self.shapes.XShapeCombineRectangles(self.display, window, self.INPUT_SHAPE, 0, 0, None, 0, 0, 0)
+
+    def place(self, left, top, right, bottom):
+        self.x11.XMoveResizeWindow(self.display, ctypes.c_ulong(self.id), left, top, right - left, bottom - top)
+
+    def finish(self):
+        self.x11.XSync(self.display, 0)
+
+
+def x_property(window, name):
+    target = ['-root'] if window is None else ['-id', str(window)]
+    _, _, values = re.sub('[=#]', '=', run('xprop', *target, name)).partition('=')
+    return [int(number, 0) for number in re.findall(r'0x[0-9a-f]+|\b\d+\b', values)]
+
+
+def give_focus_back(own):
+    if x_property(None, '_NET_ACTIVE_WINDOW')[:1] != [own]:
+        return
+    others = [window for window in x_property(None, '_NET_CLIENT_LIST_STACKING') if window != own]
+    if others:
+        subprocess.run(['xdotool', 'windowactivate', str(others[-1])], capture_output=True)
 
 
 def monitors():
@@ -66,38 +127,35 @@ def monitors():
     return sorted(found, key=lambda m: (not m.is_primary(), m.get_geometry().x))
 
 
+OVERLAY_STATES = 'ABOVE', 'SKIP_TASKBAR', 'SKIP_PAGER', 'STICKY'
+
+
 def overlay(args):
-    window = own_window()
     screens = monitors()
     number = args['screen'] if 0 <= args['screen'] < len(screens) else 0
-    area = screens[number].get_workarea()
-    window.set_skip_taskbar_hint(True)
-    window.set_skip_pager_hint(True)
-    window.set_accept_focus(False)
-    window.set_keep_above(True)
-    window.stick()
-    window.input_shape_combine_region(cairo.Region(), 0, 0)
-    compact = not Gdk.Screen.get_default().is_composited()
-    if not compact:
-        window.move_resize(area.x, area.y, area.width, area.height)
-    Gdk.Display.get_default().sync()
-    scale = 1 if compact else screens[number].get_scale_factor()
+    area, scale = screens[number].get_workarea(), screens[number].get_scale_factor()
     box = [area.x * scale, area.y * scale, (area.x + area.width) * scale, (area.y + area.height) * scale]
+    compact = not Gdk.Screen.get_default().is_composited()
+    window = own_window.find()
+    window.set_states(True, *OVERLAY_STATES)
+    window.take_input(False)
+    if not compact:
+        window.place(*box)
+    window.finish()
+    give_focus_back(window.id)
     return {'monitor': box, 'work': box, 'dpi': 96 * scale, 'number': number, 'count': len(screens), 'compact': compact}
 
 
 def settings(_):
-    window = own_window()
-    area = monitors()[0].get_workarea()
+    area, scale = monitors()[0].get_workarea(), monitors()[0].get_scale_factor()
     width, height = min(SETTINGS_SIZE[0], area.width), min(SETTINGS_SIZE[1], area.height)
-    window.set_keep_above(False)
-    window.unstick()
-    window.set_skip_taskbar_hint(False)
-    window.set_skip_pager_hint(False)
-    window.set_accept_focus(True)
-    window.input_shape_combine_region(None, 0, 0)
-    window.move_resize(area.x + (area.width - width) // 2, area.y + (area.height - height) // 2, width, height)
-    Gdk.Display.get_default().sync()
+    left, top = area.x + (area.width - width) // 2, area.y + (area.height - height) // 2
+    window = own_window.find()
+    window.set_states(False, *OVERLAY_STATES)
+    window.take_input(True)
+    window.place(left * scale, top * scale, (left + width) * scale, (top + height) * scale)
+    window.finish()
+    subprocess.run(['xdotool', 'windowactivate', str(window.id)], capture_output=True)
     return True
 
 
@@ -190,14 +248,26 @@ def front_window():
     return None
 
 
+def inner_origin():
+    place = dict(line.split('=') for line in run('xdotool', 'getactivewindow', 'getwindowgeometry', '--shell').split())
+    shadow = x_property(int(place['WINDOW']), '_GTK_FRAME_EXTENTS') or [0, 0, 0, 0]
+    return int(place['X']) + shadow[0], int(place['Y']) + shadow[2]
+
+
+def is_gtk4(window):
+    app = window.get_application()
+    return app.get_toolkit_name() == 'GTK' and (app.get_toolkit_version() or '').startswith('4')
+
+
 def elements(args):
     name = subprocess.run(['xdotool', 'getactivewindow', 'getwindowname'], capture_output=True, text=True).stdout.strip()
     window = front_window()
     found = []
-    waiting = [window] if window else []
+    from_parent = bool(window) and is_gtk4(window)
+    waiting = [(window, *(inner_origin() if from_parent else (0, 0)))] if window else []
     until = time.monotonic() + READ_SCREEN_SECONDS
     while waiting and len(found) < MAX_ELEMENTS and time.monotonic() < until:
-        node = waiting.pop(0)
+        node, left, top = waiting.pop(0)
         try:
             states = node.get_state_set()
             if node is not window and not states.contains(Atspi.StateType.SHOWING):
@@ -206,11 +276,13 @@ def elements(args):
             kind = ROLES.get(role) or ('Text' if args['withText'] and role in TEXT_ROLES else None)
             if role == Atspi.Role.TEXT and states.contains(Atspi.StateType.EDITABLE):
                 kind = 'Edit'
-            if kind and (label or kind == 'Edit'):
-                box = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
-                if box.width > 1 and box.height > 1:
-                    found.append({'name': label, 'type': kind, 'x': box.x + box.width // 2, 'y': box.y + box.height // 2})
-            waiting.extend(children(node))
+            component = node.get_component_iface()
+            box = component.get_extents(Atspi.CoordType.SCREEN) if component else None
+            x, y = (left + box.x, top + box.y) if box else (left, top)
+            if box and kind and (label or kind == 'Edit') and box.width > 1 and box.height > 1:
+                found.append({'name': label, 'type': kind, 'x': x + box.width // 2, 'y': y + box.height // 2})
+            origin = (x, y) if from_parent and node is not window else (left, top)
+            waiting.extend((child, *origin) for child in children(node))
         except (GLib.Error, AttributeError):
             continue
     return {'window': name or (window.get_name() if window else ''), 'elements': found}
@@ -376,6 +448,8 @@ def read_requests(loop):
     loop.quit()
 
 
+Gdk.Screen.get_default()
+own_window = OwnWindow()
 pid_file = pathlib.Path(__file__).with_name('helper.pid')
 pid_file.write_text(str(os.getpid()))
 main_loop = GLib.MainLoop()

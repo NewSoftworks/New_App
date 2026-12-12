@@ -19,5 +19,6 @@ sqlite3 ~/Library/Application\ Support/com.apple.TCC/TCC.db "select service,clie
 open /Applications/New.app; sleep 12; shot 2-idle
 say -v Samantha "hey new"; sleep 2; shot 3-wake
 cat "$D/log.txt"
+osascript -e 'tell application "System Events" to name of first process whose frontmost is true'
 python3 .github/trial/helper.py mac
 codesign --verify --strict /Applications/New.app; pkill -x New; sleep 2; pgrep -fl new-helper

@@ -185,6 +185,29 @@ enum Input {
   }
 }
 
+final class FrontApp {
+  private(set) var last: NSRunningApplication?
+
+  init() {
+    remember(NSWorkspace.shared.frontmostApplication)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      self?.remember(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+  }
+
+  private func remember(_ app: NSRunningApplication?) {
+    if let app, app.processIdentifier != appPid { last = app }
+  }
+
+  func bringBack() {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == appPid else { return }
+    let app = last ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+    if let path = app?.bundleURL?.path { _ = try? run("/usr/bin/open", ["-a", path]) }
+  }
+}
+
 enum Accessibility {
   static let types = [
     "AXButton": "Button", "AXPopUpButton": "Button", "AXMenuButton": "Button", "AXTextField": "Edit", "AXTextArea": "Edit",
@@ -193,22 +216,23 @@ enum Accessibility {
   ]
 
   static func elements(withText: Bool) throws -> Arguments {
-    guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != appPid else {
+    let front = NSWorkspace.shared.frontmostApplication
+    guard let app = front?.processIdentifier == appPid ? frontApp.last : front else {
       return ["window": "", "elements": [Any]()]
     }
     let name = app.localizedName ?? ""
     try Input.requireAccess()
 
-    let root = AXUIElementCreateApplication(app.processIdentifier)
-    AXUIElementSetMessagingTimeout(root, 1)
-    AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-    guard let window = read(root, kAXFocusedWindowAttribute) else { return ["window": name, "elements": [Any]()] }
-    let front = window as! AXUIElement
-    let frame = box(front)
-    let title = read(front, kAXTitleAttribute) as? String ?? ""
+    let target = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(target, 1)
+    AXUIElementSetAttributeValue(target, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    guard let window = read(target, kAXFocusedWindowAttribute) else { return ["window": name, "elements": [Any]()] }
+    let root = window as! AXUIElement
+    let frame = box(root)
+    let title = read(root, kAXTitleAttribute) as? String ?? ""
 
     var found = [Arguments]()
-    var waiting = [front]
+    var waiting = [root]
     let until = Date().addingTimeInterval(readScreenSeconds)
     while !waiting.isEmpty, found.count < maxElements, Date() < until {
       let element = waiting.removeFirst()
@@ -383,6 +407,7 @@ func launch(_ target: String) throws -> String {
   return match.map { "Opened \((($0 as NSString).lastPathComponent as NSString).deletingPathExtension)" } ?? "Tried to open \(target)"
 }
 
+let frontApp = FrontApp()
 let microphone = Microphone()
 let speaker = Speaker()
 
@@ -390,7 +415,10 @@ func answer(_ command: String, _ args: Arguments) throws -> Any {
   let text = { (name: String) in args[name] as? String ?? "" }
   let number = { (name: String) in (args[name] as? NSNumber)?.doubleValue ?? 0 }
   switch command {
-  case "overlay", "settings": return Screens.describe(Int(number("screen")))
+  case "overlay":
+    frontApp.bringBack()
+    return Screens.describe(Int(number("screen")))
+  case "settings": return Screens.describe(0)
   case "cursor": return ["x": Int(Input.cursor.x), "y": Int(Input.cursor.y)]
   case "move": try Input.move(to: CGPoint(x: number("x"), y: number("y")), ms: Int(number("ms")))
   case "click": try Input.click(text("button"), Int(number("count")))

@@ -32,6 +32,7 @@
     "storage.getData",
     "window.beginDrag",
     "window.focus",
+    "window.getSize",
     "window.getTitle",
     "window.move",
     "window.setAlwaysOnTop",

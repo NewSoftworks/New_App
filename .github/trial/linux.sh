@@ -1,7 +1,7 @@
 mkdir -p results; exec > results/log.txt 2>&1; set -x
 sudo apt-get update -qq
 sudo apt-get install -y -qq ./release/New-*-linux-x64.deb 2>&1 | tail -5
-sudo apt-get install -y -qq xvfb openbox picom pulseaudio imagemagick x11-utils dbus-x11 at-spi2-core gnome-calculator fuse3 alsa-utils 2>&1 | tail -3
+sudo apt-get install -y -qq xvfb openbox picom pulseaudio imagemagick x11-utils dbus-x11 at-spi2-core gnome-calculator fuse3 alsa-utils hsetroot 2>&1 | tail -3
 dpkg -s new-assistant | head -12; ls -la /opt/new-assistant /usr/bin/new-assistant
 export DISPLAY=:5; Xvfb :5 -screen 0 1600x900x24 & sleep 2
 eval "$(dbus-launch --sh-syntax)"; openbox & picom --backend xrender & sleep 2
@@ -10,7 +10,7 @@ pactl load-module module-null-sink sink_name=mic sink_properties=device.descript
 pactl load-module module-null-sink sink_name=out
 pactl load-module module-remap-source source_name=testmic master=mic.monitor source_properties=device.description=TestMicrophone
 pactl set-default-sink out; pactl set-default-source testmic
-xsetroot -solid steelblue; gnome-calculator & sleep 3
+import -version >/dev/null; hsetroot -solid '#4682b4'; gnome-calculator & sleep 3
 shot() { import -window root "results/$1.png"; }
 new-assistant > results/app.txt 2>&1 & sleep 14
 shot 1-welcome
@@ -32,7 +32,7 @@ sleep 5; paplay --device=mic /tmp/hey.wav; sleep 3
 espeak-ng -v en-us -w /tmp/q.wav "what time is it"; paplay --device=mic /tmp/q.wav; sleep 3; shot 4-answer
 new-assistant; sleep 4; shot 5-reopen
 ps aux | grep -E "new|helper" | grep -v grep | head
-cat ~/.config/New/log.txt; xwininfo -root -tree | head -30
+cat ~/.config/New/log.txt; xwininfo -root -tree | grep -i -A3 "hey new"; xprop -name "Hey New" | grep -E "STATE|WM_HINTS|Client accepts"
 python3 .github/trial/helper.py linux
 kill $(pgrep -f /opt/new-assistant/new); sleep 2; pgrep -fa helper.py
 chmod +x release/*x64.AppImage; (APPIMAGE_EXTRACT_AND_RUN=1 ./release/New-*-linux-x64.AppImage > results/appimage.txt 2>&1 &) ; sleep 12; shot 6-appimage; ps aux | grep AppRun | head -3

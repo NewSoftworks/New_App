@@ -29,6 +29,11 @@ print(os.path.getsize(wav) if os.path.exists(wav) else 'no file')
 call('openSound', path=wav); call('playSound', **{'from': 0.5}); time.sleep(0.5); call('pauseSound'); call('playSound', **{'from': 1.0}); time.sleep(3)
 call('cursor'); call('move', x=300, y=300, ms=200); call('cursor'); call('elements', withText=True)
 call('keys', keys='ctrl+a'); call('keys', keys='nope'); call('type', text='12+30\n', msPerKey=10); time.sleep(1); call('elements', withText=True)
+if kind == 'linux':
+    five = next((e for e in call('elements', withText=False)['elements'] if e['name'] == '5'), None); print('FIVE', five)
+    if five:
+        call('move', x=five['x'], y=five['y'], ms=100); call('click', button='left', count=1); time.sleep(0.5)
+        subprocess.run(['import', '-window', 'root', 'results/8-clicked-five.png'])
 call('launch', target='calc'); call('nope')
 call('record', id=''); time.sleep(1); call('cursor'); call('stopRecording')
 p.stdin.close(); print('exit', p.wait(5))

@@ -34,9 +34,11 @@ function startHelper() {
     if (!isWindows) await Neutralino.window.show();
     const process = await Neutralino.os.spawnProcess(await helperCommand());
     let partial = '';
+    let complaints = '';
     Neutralino.events.on('spawnedProcess', ({ detail }) => {
       if (detail.id !== process.id) return;
-      if (detail.action === 'stdErr') console.error('[helper]', detail.data);
+      if (detail.action === 'stdErr') complaints = (complaints + detail.data).slice(-2000);
+      if (detail.action === 'exit') helperStopped(complaints);
       if (detail.action !== 'stdOut') return;
 
       const lines = (partial + detail.data).split(/\r?\n/);
@@ -46,6 +48,11 @@ function startHelper() {
     return process.id;
   })();
   return helper;
+}
+
+function helperStopped(reason) {
+  for (const { reject } of pending.values()) reject(new Error(`New's helper stopped. ${reason}`));
+  pending.clear();
 }
 
 function handleLine(line) {
