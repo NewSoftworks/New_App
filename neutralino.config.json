@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
+  "applicationId": "app.heynew",
+  "version": "1.0.0",
+  "defaultMode": "window",
+  "port": 46711,
+  "documentRoot": "/resources/",
+  "url": "/",
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "tokenSecurity": "one-time",
+  "logging": {
+    "enabled": false,
+    "writeToLogFile": false
+  },
+  "nativeAllowList": [
+    "app.exit",
+    "clipboard.readText",
+    "clipboard.writeText",
+    "events.*",
+    "filesystem.appendFile",
+    "filesystem.readDirectory",
+    "filesystem.readFile",
+    "filesystem.writeFile",
+    "os.getEnv",
+    "os.getPath",
+    "os.setTray",
+    "os.spawnProcess",
+    "os.updateSpawnedProcess",
+    "storage.getData",
+    "window.beginDrag",
+    "window.focus",
+    "window.getTitle",
+    "window.setDraggableRegion",
+    "window.unsetDraggableRegion"
+  ],
+  "modes": {
+    "window": {
+      "title": "Hey New",
+      "width": 560,
+      "height": 760,
+      "center": true,
+      "hidden": true,
+      "resizable": true,
+      "exitProcessOnClose": false,
+      "enableInspector": false,
+      "icon": "/resources/icons/app.png",
+      "borderless": true,
+      "transparent": true
+    }
+  },
+  "cli": {
+    "binaryName": "hey-new",
+    "resourcesPath": "/resources/",
+    "extensionsPath": "/extensions/",
+    "clientLibrary": "/resources/js/neutralino.js",
+    "binaryVersion": "6.11.0",
+    "clientVersion": "6.11.0"
+  }
+}

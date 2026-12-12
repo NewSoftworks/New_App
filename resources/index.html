@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Hey New</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-mode="overlay">
+  <div id="overlay" class="overlay" aria-live="polite">
+    <div id="overlay-stats" class="stats" hidden></div>
+    <div id="overlay-consent" class="consent" hidden>
+      <p id="consent-action" class="consent-action"></p>
+      <pre id="consent-detail" class="consent-detail"></pre>
+    </div>
+    <p id="overlay-caption" class="caption" hidden></p>
+    <div class="pill">
+      <div class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span id="overlay-status"></span>
+    </div>
+  </div>
+
+  <div id="agent-cursor" class="agent-cursor" hidden aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path d="M4 2v19l5-5 3.5 7.5 3-1.4L12 14.6h7z" fill="var(--cursor, #fff)"/></svg>
+    <span class="agent-label">NEW</span>
+  </div>
+
+  <div class="window">
+    <header class="bar">
+      <div id="drag" class="brand">
+        <img src="/icons/logo.svg" alt="" width="18" height="18">
+        <span>New</span>
+      </div>
+      <button id="close" type="button" class="close" data-i18n-label="close">
+        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+          <path d="M1.6 2.7a.8.8 0 0 1 1.1-1.1L6 4.9l3.3-3.3a.8.8 0 1 1 1.1 1.1L7.1 6l3.3 3.3a.8.8 0 1 1-1.1 1.1L6 7.1l-3.3 3.3a.8.8 0 1 1-1.1-1.1L4.9 6z" fill="currentColor"/>
+        </svg>
+      </button>
+    </header>
+
+    <main id="setup" class="view">
+      <h1 id="setup-title"></h1>
+      <p class="note intro" data-i18n="welcomeNote"></p>
+
+      <section class="card">
+        <label class="row">
+          <span data-i18n="name"></span>
+          <input id="user-name" type="text" autocomplete="off" spellcheck="false" maxlength="40">
+        </label>
+        <label class="row">
+          <span data-i18n="city"></span>
+          <input id="city" type="text" autocomplete="off" spellcheck="false" maxlength="60">
+        </label>
+        <label class="row">
+          <span data-i18n="wakePhrase"></span>
+          <input id="wake-phrases" type="text" autocomplete="off" spellcheck="false" maxlength="80">
+        </label>
+      </section>
+      <p id="wake-note" class="note"></p>
+
+      <section class="card">
+        <label class="row">
+          <span data-i18n="microphone"></span>
+          <select id="mic-select"></select>
+        </label>
+        <div class="meter" aria-hidden="true"><div id="mic-level"></div></div>
+      </section>
+
+      <h2 data-i18n="ai"></h2>
+      <section class="card">
+        <div class="row">
+          <span data-i18n="aiService"></span>
+          <div class="segmented" role="radiogroup">
+            <label><input type="radio" name="ai-provider" value="groq"><span>Groq</span></label>
+            <label><input type="radio" name="ai-provider" value="openai"><span>OpenAI</span></label>
+          </div>
+        </div>
+        <label class="row">
+          <span data-i18n="apiKey"></span>
+          <input id="ai-key" type="password" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="row" data-later>
+          <span data-i18n="model"></span>
+          <input id="ai-model" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="row buttons">
+          <button id="ai-key-page" type="button" class="secondary" data-i18n="getKey"></button>
+        </div>
+      </section>
+
+      <h2 data-i18n="voice"></h2>
+      <section class="card">
+        <div class="row">
+          <span data-i18n="voiceService"></span>
+          <div class="segmented" role="radiogroup">
+            <label><input type="radio" name="voice-provider" value="windows"><span>Windows</span></label>
+            <label><input type="radio" name="voice-provider" value="elevenlabs"><span>ElevenLabs</span></label>
+            <label><input type="radio" name="voice-provider" value="fish"><span>Fish Audio</span></label>
+          </div>
+        </div>
+
+        <label class="row">
+          <span data-i18n="greeting"></span>
+          <input id="greet" type="checkbox" class="switch" role="switch">
+        </label>
+
+        <label class="row">
+          <span data-i18n="interrupt"></span>
+          <input id="interrupt" type="checkbox" class="switch" role="switch">
+        </label>
+
+        <div data-panel="windows">
+          <div class="row">
+            <select id="windows-voice" class="wide" data-i18n-label="voice"></select>
+          </div>
+        </div>
+
+        <div data-panel="elevenlabs">
+          <label class="row">
+            <span data-i18n="apiKey"></span>
+            <input id="eleven-key" type="password" placeholder="sk_…" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="row">
+            <span data-i18n="voiceId"></span>
+            <input id="eleven-voice" type="text" placeholder="…" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+
+        <div data-panel="fish">
+          <label class="row">
+            <span data-i18n="apiKey"></span>
+            <input id="fish-key" type="password" placeholder="…" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="row">
+            <span data-i18n="voiceId"></span>
+            <input id="fish-voice" type="text" placeholder="…" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+      </section>
+
+      <h2 data-later data-i18n="bubble"></h2>
+      <section data-later class="card">
+        <div id="bubble-preview" class="overlay preview visible" data-state="speaking" aria-hidden="true">
+          <p id="preview-caption" class="caption"></p>
+          <div class="pill"><div class="orb"><i></i><i></i><i></i></div></div>
+        </div>
+        <label class="row">
+          <span data-i18n="bubbleStyle"></span>
+          <select data-look="style"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleBackground"></span>
+          <input data-look="background" type="color">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleText"></span>
+          <input data-look="text" type="color">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleOrb"></span>
+          <input data-look="orb" type="color">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleCursor"></span>
+          <input data-look="cursor" type="color">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleOpacity"></span>
+          <input data-look="opacity" type="range" min="0" max="100" step="1">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleCorners"></span>
+          <input data-look="corners" type="range" min="0" max="40" step="1">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleWidth"></span>
+          <input data-look="width" type="range" min="320" max="960" step="20">
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleOrbShape"></span>
+          <select data-look="orbShape"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleFont"></span>
+          <select data-look="font"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleSize"></span>
+          <select data-look="size"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleEffect"></span>
+          <select data-look="effect"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="bubbleShadow"></span>
+          <input data-look="shadow" type="checkbox" class="switch" role="switch">
+        </label>
+      </section>
+      <section data-later class="card">
+        <label class="row">
+          <span data-i18n="bubblePosition"></span>
+          <select data-look="position"></select>
+        </label>
+        <label class="row" id="bubble-screen-row">
+          <span data-i18n="bubbleScreen"></span>
+          <select id="bubble-screen" data-look="screen"></select>
+        </label>
+        <label class="row">
+          <span data-i18n="lightMode"></span>
+          <input id="light-mode" type="checkbox" class="switch" role="switch">
+        </label>
+      </section>
+      <p data-later class="note" data-i18n="lightNote"></p>
+
+      <h2 data-later data-i18n="team"></h2>
+      <div data-later id="team-list" class="team"></div>
+      <button data-later id="team-add" type="button" class="secondary" data-i18n="teamAdd"></button>
+      <p data-later class="note" data-i18n="teamNote"></p>
+
+      <h2 data-later>Google</h2>
+      <section data-later class="card">
+        <label class="row" data-google="on">
+          <span data-i18n="perm-youtube"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="youtube">
+        </label>
+        <label class="row" data-google="on">
+          <span data-i18n="perm-calendar"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="calendar">
+        </label>
+        <label class="row" data-google="off">
+          <span data-i18n="googleId"></span>
+          <input id="google-id" type="text" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="row" data-google="off">
+          <span data-i18n="googleSecret"></span>
+          <input id="google-secret" type="password" placeholder="GOCSPX-…" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="row buttons">
+          <button id="google-console" type="button" class="secondary" data-google="off" data-i18n="googleConsole"></button>
+          <button id="google-connect" type="button" class="primary"></button>
+        </div>
+      </section>
+      <p data-later id="google-note" class="note"></p>
+
+      <h2 data-later data-i18n="actions"></h2>
+      <section data-later class="card">
+        <label class="row">
+          <span data-i18n="askFirst"></span>
+          <input id="ask-first" type="checkbox" class="switch" role="switch">
+        </label>
+        <div class="row">
+          <span data-i18n="pace"></span>
+          <div class="segmented" role="radiogroup">
+            <label><input type="radio" name="pace" value="calm"><span data-i18n="pace-calm"></span></label>
+            <label><input type="radio" name="pace" value="normal"><span data-i18n="pace-normal"></span></label>
+            <label><input type="radio" name="pace" value="fast"><span data-i18n="pace-fast"></span></label>
+          </div>
+        </div>
+      </section>
+      <p data-later class="note" data-i18n="permissionsNote"></p>
+
+      <section data-later class="card">
+        <label class="row">
+          <span data-i18n="perm-commands"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="commands">
+        </label>
+        <label class="row">
+          <span data-i18n="perm-files"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="files">
+        </label>
+        <label class="row">
+          <span data-i18n="perm-apps"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="apps">
+        </label>
+        <label class="row">
+          <span data-i18n="perm-mouse"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="mouse">
+        </label>
+        <label class="row">
+          <span data-i18n="perm-clipboard"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="clipboard">
+        </label>
+        <label class="row">
+          <span data-i18n="perm-web"></span>
+          <input type="checkbox" class="switch" role="switch" data-permission="web">
+        </label>
+      </section>
+
+      <p class="note"><span id="try-hint"></span> <span id="setup-heard"></span></p>
+    </main>
+
+    <footer class="actions">
+      <span id="setup-status" class="note"></span>
+      <button id="voice-test" type="button" class="secondary" data-i18n="test"></button>
+      <button id="setup-save" type="button" class="primary" data-i18n="save"></button>
+    </footer>
+  </div>
+
+  <template id="team-member">
+    <section class="card">
+      <label class="row">
+        <span data-i18n="name"></span>
+        <input data-field="name" type="text" autocomplete="off" spellcheck="false" maxlength="30">
+      </label>
+      <label class="row">
+        <span data-i18n="teamRole"></span>
+        <input data-field="role" type="text" autocomplete="off" maxlength="200">
+      </label>
+      <label class="row" data-voice="windows">
+        <span data-i18n="voice"></span>
+        <select data-field="windows"></select>
+      </label>
+      <label class="row" data-voice="elevenlabs">
+        <span data-i18n="voiceId"></span>
+        <input data-field="elevenlabs" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="row" data-voice="fish">
+        <span data-i18n="voiceId"></span>
+        <input data-field="fish" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="row buttons">
+        <button type="button" class="secondary" data-i18n="teamRemove"></button>
+      </div>
+    </section>
+  </template>
+
+  <script src="/js/neutralino.js"></script>
+  <script src="/vendor/vosk.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

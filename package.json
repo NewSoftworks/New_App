@@ -1,0 +1,17 @@
+{
+  "name": "hey-new",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice assistant for Windows that lives in the tray: say \"Hey New\" and talk.",
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "neu run",
+    "build": "neu build --release --embed-resources && node -e \"fs.mkdirSync('build',{recursive:true});fs.copyFileSync('dist/hey-new/hey-new-win_x64.exe','build/New.exe')\""
+  },
+  "devDependencies": {
+    "@fontsource-variable/montserrat": "^5.3.1",
+    "@neutralinojs/neu": "^11.8.0",
+    "vosk-browser": "0.0.8"
+  }
+}
