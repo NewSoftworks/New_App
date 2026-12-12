@@ -1,5 +1,6 @@
 import { BUBBLE_FONTS, BUBBLE_POSITIONS, BUBBLE_STYLES, CUSTOM_STYLE, ORB_SHAPES } from './bubble-styles.js';
 import { getSettings, saveSettings } from './config.js';
+import { fitBubbleWindow } from './bubble-window.js';
 import { getScreen, setWindowMode } from './native.js';
 
 const overlay = document.getElementById('overlay');
@@ -25,7 +26,7 @@ export function dressBubble(root, look) {
   for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
 }
 
-export function applyLook() {
+function applyLook() {
   const { bubble, light } = getSettings();
   dressBubble(overlay, bubble);
   cursor.style.setProperty('--cursor', bubble.cursor);
@@ -34,12 +35,13 @@ export function applyLook() {
 
 export async function placeOverlay() {
   await setWindowMode('overlay', getSettings().bubble.screen);
-  const { monitor, work, dpi } = getScreen();
+  const { monitor, work, dpi, compact } = getScreen();
   const page = document.documentElement.style;
   ['left', 'top', 'right', 'bottom'].forEach((side, i) => {
-    page.setProperty(`--${side}`, `${Math.abs(monitor[i] - work[i]) / (dpi / 96)}px`);
+    page.setProperty(`--${side}`, compact ? '0px' : `${Math.abs(monitor[i] - work[i]) / (dpi / 96)}px`);
   });
   applyLook();
+  await fitBubbleWindow();
 }
 
 export async function moveBubble({ position, screen }) {
@@ -55,6 +57,7 @@ export async function moveBubble({ position, screen }) {
   await saveSettings({ ...getSettings(), bubble: next });
   if (next.screen !== bubble.screen) await placeOverlay();
   else glide(() => applyLook());
+  await fitBubbleWindow();
   return `Now at the ${next.position} of screen ${next.screen + 1} (of ${count}).`;
 }
 

@@ -1,4 +1,5 @@
-import { closePhrases, listMicrophones, parsePhrases } from './wakeword.js';
+import { listMicrophones } from './microphone.js';
+import { DEFAULT_WAKE_PHRASES, closePhrases, parsePhrases } from './wakeword.js';
 import { unknownWords } from './vocab.js';
 import { PERMISSIONS } from './tools.js';
 import { listLocalVoices, pickDefaultVoice, speak } from './speech.js';
@@ -11,7 +12,6 @@ import { setupGoogle } from './setup-google.js';
 import { setupTeam } from './setup-team.js';
 
 const $ = (id) => document.getElementById(id);
-const DEFAULT_PHRASES_HINT = 'hey new, okay new';
 
 export async function runSetup({ listener, userName }) {
   const settings = getSettings();
@@ -53,7 +53,7 @@ export async function runSetup({ listener, userName }) {
   let phrases = parsePhrases(settings.wakePhrases);
   ui.wake.value = settings.wakePhrases;
   ui.city.value = settings.city;
-  ui.wake.placeholder = DEFAULT_PHRASES_HINT;
+  ui.wake.placeholder = DEFAULT_WAKE_PHRASES;
 
   const checkWake = async () => {
     const typed = parsePhrases(ui.wake.value);

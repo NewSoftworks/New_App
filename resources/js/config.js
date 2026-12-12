@@ -1,13 +1,15 @@
 import { completeBubble } from './bubble-styles.js';
+import { dataFolder, isWindows } from './platform.js';
+import { DEFAULT_WAKE_PHRASES } from './wakeword.js';
 
 const DEFAULT_SETTINGS = Object.freeze({
   configured: false,
   name: '',
-  wakePhrases: 'hey new, okay new',
+  wakePhrases: DEFAULT_WAKE_PHRASES,
   askFirst: true,
   city: '',
   permissions: { commands: true, files: true, apps: true, mouse: true, clipboard: true, web: true, youtube: true, calendar: true },
-  interrupt: true,
+  interrupt: isWindows,
   pace: 'normal',
   light: navigator.hardwareConcurrency <= 4,
   bubble: completeBubble(),
@@ -30,12 +32,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   },
 });
 
-const path = () => `${NL_PATH}/config.json`;
+const path = async () => `${await dataFolder()}/config.json`;
 
 let config = { settings: DEFAULT_SETTINGS, history: [] };
 let pendingWrite = Promise.resolve();
 
 export async function loadConfig() {
+  await Neutralino.filesystem.createDirectory(await dataFolder()).catch(() => {});
   const file = await readFile();
   const saved = file ?? { settings: await readLegacyStorage() };
   config = { settings: withDefaults(saved.settings ?? {}), history: saved.history ?? [] };
@@ -57,13 +60,13 @@ export function saveHistory(history) {
 }
 
 function write() {
-  pendingWrite = pendingWrite.then(() => Neutralino.filesystem.writeFile(path(), JSON.stringify(config, null, 2)));
+  pendingWrite = pendingWrite.then(async () => Neutralino.filesystem.writeFile(await path(), JSON.stringify(config, null, 2)));
   return pendingWrite;
 }
 
 async function readFile() {
   try {
-    return JSON.parse(await Neutralino.filesystem.readFile(path()));
+    return JSON.parse(await Neutralino.filesystem.readFile(await path()));
   } catch {
     return null;
   }
@@ -94,8 +97,8 @@ function withDefaults(saved) {
   };
 }
 
-export function logError(where, err) {
+export async function logError(where, err) {
   const detail = err?.stack || (typeof err === 'object' ? JSON.stringify(err) : String(err));
   const line = `${new Date().toISOString()} [${where}] ${detail}\n`;
-  return Neutralino.filesystem.appendFile(`${NL_PATH}/log.txt`, line).catch(() => {});
+  return Neutralino.filesystem.appendFile(`${await dataFolder()}/log.txt`, line).catch(() => {});
 }

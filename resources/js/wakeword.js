@@ -1,3 +1,5 @@
+import { openMicrophone } from './microphone.js';
+
 const MODEL_URL = '/models/wake-model.tar.gz';
 
 export const DEFAULT_WAKE_PHRASES = 'hey new, okay new';
@@ -40,49 +42,25 @@ export class WakeWordListener extends EventTarget {
     ];
     this.#model ??= await Vosk.createModel(MODEL_URL);
 
-    const deviceId = await findDeviceId(mic);
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        deviceId: deviceId ? { exact: deviceId } : undefined,
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-      },
-    });
-
-    const context = new AudioContext();
-    await context.resume();
-
-    const recognizer = new this.#model.KaldiRecognizer(context.sampleRate, grammarFor(this.#commands));
+    const microphone = await openMicrophone(mic);
+    const { sampleRate } = microphone;
+    const recognizer = new this.#model.KaldiRecognizer(sampleRate, grammarFor(this.#commands));
     recognizer.setWords(true);
     recognizer.on('result', (m) => this.#check(m.result.result ?? []));
 
-    const source = context.createMediaStreamSource(stream);
-    const processor = context.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = ({ inputBuffer }) => {
-      recognizer.acceptWaveform(inputBuffer);
-      const samples = inputBuffer.getChannelData(0).slice();
-      this.dispatchEvent(
-        new CustomEvent('audio', { detail: { samples, sampleRate: context.sampleRate, level: rms(samples) } }),
-      );
-    };
-    source.connect(processor);
-    processor.connect(context.destination);
-
-    this.#audio = { context, stream, source, processor, recognizer };
+    microphone.listen((samples) => {
+      recognizer.acceptWaveformFloat(samples, sampleRate);
+      this.dispatchEvent(new CustomEvent('audio', { detail: { samples, sampleRate, level: rms(samples) } }));
+    });
+    this.#audio = { microphone, recognizer };
   }
 
   async stop() {
     if (!this.#audio) return;
-    const { context, stream, source, processor, recognizer } = this.#audio;
+    const { microphone, recognizer } = this.#audio;
     this.#audio = null;
-
-    processor.onaudioprocess = null;
-    source.disconnect();
-    processor.disconnect();
-    stream.getTracks().forEach((track) => track.stop());
+    await microphone.close();
     recognizer.remove();
-    await context.close();
   }
 
   #check(words) {
@@ -94,7 +72,6 @@ export class WakeWordListener extends EventTarget {
       this.dispatchEvent(new Event(event));
     }
   }
-
 }
 
 function containsSurely(words, phrase) {
@@ -102,18 +79,6 @@ function containsSurely(words, phrase) {
     if (phrase.every((word, j) => words[i + j].word === word && words[i + j].conf >= MIN_CONFIDENCE)) return true;
   }
   return false;
-}
-
-export async function listMicrophones() {
-  const devices = await navigator.mediaDevices.enumerateDevices();
-  return devices.filter((d) => d.kind === 'audioinput');
-}
-
-async function findDeviceId(mic) {
-  if (!mic?.id && !mic?.label) return undefined;
-  const mics = await listMicrophones();
-  const match = mics.find((d) => d.deviceId === mic.id) ?? mics.find((d) => d.label && d.label === mic.label);
-  return match?.deviceId;
 }
 
 function rms(samples) {

@@ -2,7 +2,7 @@
   "name": "hey-new",
   "version": "1.0.0",
   "private": true,
-  "description": "Voice assistant for Windows that lives in the tray: say \"Hey New\" and talk.",
+  "description": "Voice assistant for Windows, Linux and macOS that lives in the tray: say \"Hey New\" and talk.",
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
@@ -13,5 +13,6 @@
     "@fontsource-variable/montserrat": "^5.3.1",
     "@neutralinojs/neu": "^11.8.0",
     "vosk-browser": "0.0.8"
-  }
+  },
+  "license": "MIT"
 }

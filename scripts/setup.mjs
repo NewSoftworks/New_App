@@ -35,7 +35,7 @@ if (existsSync(MODEL_OUT)) {
   if (!res.ok) throw new Error(`Model download failed: HTTP ${res.status}`);
   writeFileSync(join(TMP, 'model.zip'), Buffer.from(await res.arrayBuffer()));
 
-  run(`${TAR} -xf model.zip`, TMP);
+  run(process.platform === 'win32' ? `${TAR} -xf model.zip` : 'unzip -q model.zip', TMP);
   renameSync(join(TMP, MODEL_NAME), join(TMP, 'model'));
   mkdirSync('resources/models', { recursive: true });
   run(`${TAR} -czf ../${MODEL_OUT} model`, TMP);
