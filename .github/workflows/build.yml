@@ -13,25 +13,29 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run setup
+      - run: |
+          npm run setup > setup.log 2>&1 || { code=$?; echo "::error::$(tail -25 setup.log | tr '\n' '~')"; exit $code; }
+        shell: bash
       - run: dotnet tool install --global wix --version 5.0.2
       - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - run: ./packaging/windows/build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: windows, path: release/*, if-no-files-found: error }
 
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run setup
+      - run: |
+          npm run setup > setup.log 2>&1 || { code=$?; echo "::error::$(tail -25 setup.log | tr '\n' '~')"; exit $code; }
+        shell: bash
       - name: Packaging tools
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0
@@ -43,19 +47,21 @@ jobs:
             curl -fsSL -o "dist/runtime-$machine" "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$machine"
           done
       - run: ./packaging/linux/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: linux, path: release/*, if-no-files-found: error }
 
   mac:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run setup
+      - run: |
+          npm run setup > setup.log 2>&1 || { code=$?; echo "::error::$(tail -25 setup.log | tr '\n' '~')"; exit $code; }
+        shell: bash
       - run: ./packaging/mac/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: mac, path: release/*, if-no-files-found: error }
 
   release:
@@ -65,8 +71,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with: { path: release, merge-multiple: true }
       - name: Publish
         env:
