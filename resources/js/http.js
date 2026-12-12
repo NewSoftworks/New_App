@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { OLLAMA } from './providers.js';
 
 const KNOWN_ERRORS = { 401: 'invalidKey', 402: 'noCredit', 403: 'forbidden', 429: 'rateLimited' };
 
@@ -7,7 +8,9 @@ const MAX_WAIT_S = 60;
 
 export async function request(url, { onWait, ...options } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, options);
+    const res = await fetch(url, options).catch((err) => {
+      throw err.name === 'TypeError' && String(url).startsWith(OLLAMA) ? new Error(t('offlineFailed')) : err;
+    });
     if (res.ok) return res;
 
     const reason = await detail(res);

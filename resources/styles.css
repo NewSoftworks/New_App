@@ -41,9 +41,10 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-body[data-mode='overlay'] .window,
-body[data-mode='settings'] .overlay:not(.preview),
-body[data-mode='settings'] .agent-cursor { display: none; }
+body:not([data-mode='settings']) .window,
+body:not([data-mode='overlay']) .overlay:not(.preview),
+body:not([data-mode='overlay']) .agent-cursor,
+body:not([data-mode='prompt']) .type-box { display: none; }
 
 .window {
   position: relative;
@@ -139,7 +140,48 @@ h2 {
 .row > span { white-space: nowrap; }
 .row.buttons { justify-content: flex-end; gap: 8px; }
 .team { display: grid; gap: 12px; }
-.view > button { align-self: flex-start; }
+.group { display: flex; flex-direction: column; gap: 12px; flex: none; }
+.group > button { align-self: flex-start; }
+.side-by-side { display: flex; gap: 8px; }
+.tabs { flex: none; margin: 0 20px 12px; }
+.offer { padding: 14px 0 6px; }
+.offer b { padding: 0 16px; }
+.offer .note { padding: 4px 12px; white-space: pre-line; }
+.phone { display: flex; align-items: center; gap: 20px; padding: 6px 16px 16px; }
+.phone img { border-radius: var(--radius-control); background: #fff; image-rendering: pixelated; }
+.phone div { display: grid; gap: 8px; }
+.row > .note { margin: 0; flex: 1; }
+.row > code { flex: none; }
+code, .code { font: 500 12.5px/1.55 ui-monospace, Consolas, monospace; user-select: text; }
+.code { margin: 0; padding: 14px 16px 4px; color: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  color: var(--secondary);
+  user-select: text;
+}
+
+textarea:focus { color: var(--text); }
+textarea::placeholder { color: var(--placeholder); }
+
+.type-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0 20px;
+  background: var(--window);
+}
+
+[data-rounded] .type-box { border-radius: 14px; }
+.type-box input { max-width: none; text-align: left; font-size: 17px; color: var(--text); }
 
 .note {
   margin: 0 4px;

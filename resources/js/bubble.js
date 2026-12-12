@@ -1,5 +1,5 @@
 import { BUBBLE_FONTS, BUBBLE_POSITIONS, BUBBLE_STYLES, CUSTOM_STYLE, ORB_SHAPES } from './bubble-styles.js';
-import { getSettings, saveSettings } from './config.js';
+import { getSettings, updateSettings } from './config.js';
 import { fitBubbleWindow } from './bubble-window.js';
 import { getScreen, setWindowMode } from './native.js';
 
@@ -26,9 +26,9 @@ export function dressBubble(root, look) {
   for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
 }
 
-function applyLook() {
+export function applyLook(changes = {}) {
   const { bubble, light } = getSettings();
-  dressBubble(overlay, bubble);
+  dressBubble(overlay, { ...bubble, ...changes });
   cursor.style.setProperty('--cursor', bubble.cursor);
   document.documentElement.toggleAttribute('data-light', light);
 }
@@ -54,7 +54,7 @@ export async function moveBubble({ position, screen }) {
   const count = getScreen()?.count ?? 1;
   if (next.screen < 0 || next.screen >= count) return `There is no screen ${screen}: this PC has ${count}.`;
 
-  await saveSettings({ ...getSettings(), bubble: next });
+  await updateSettings({ bubble: next });
   if (next.screen !== bubble.screen) await placeOverlay();
   else glide(() => applyLook());
   await fitBubbleWindow();
@@ -82,7 +82,7 @@ export async function restyleBubble({ style, ...wanted }) {
   const { bubble } = getSettings();
   const keepsStyle = Object.keys(changes).every((field) => !(field in BUBBLE_STYLES.dark));
   const next = { ...bubble, ...preset, ...changes, style: keepsStyle ? (preset ? style : bubble.style) : CUSTOM_STYLE };
-  await saveSettings({ ...getSettings(), bubble: next });
+  await updateSettings({ bubble: next });
   applyLook();
   return 'Done, the user sees the new look.';
 }

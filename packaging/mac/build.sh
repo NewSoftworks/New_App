@@ -3,7 +3,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$(node -p "require('./package.json').version")
 mkdir -p release
-npx neu build --release --embed-resources
+npm run pack
+
+make_disk_image() {
+  for pause in 2 5 10 20 0; do
+    hdiutil create -volname New -srcfolder "$1" -ov -format UDZO "$2" && return
+    sleep $pause
+  done
+  return 1
+}
 
 iconset=dist/AppIcon.iconset
 mkdir -p "$iconset"
@@ -31,5 +39,5 @@ for build in arm64:arm64 x64:x86_64; do
   ditto -c -k --keepParent "$app" "release/New-$version-mac-$name-portable.zip"
   pkgbuild --component "$app" --install-location /Applications "release/New-$version-mac-$name.pkg"
   ln -s /Applications "$stage/Applications"
-  hdiutil create -quiet -volname New -srcfolder "$stage" -ov -format UDZO "release/New-$version-mac-$name.dmg"
+  make_disk_image "$stage" "release/New-$version-mac-$name.dmg"
 done

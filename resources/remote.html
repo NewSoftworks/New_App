@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1c1e">
+  <title>New</title>
+  <style>
+    :root { font: 500 16px/1.45 system-ui, sans-serif; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #1c1c1e; color: #f5f5f7; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; font-weight: 700; }
+    main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px; }
+    main p { margin: 0; max-width: 85%; padding: 10px 14px; border-radius: 18px; background: #2c2c2e; white-space: pre-wrap; overflow-wrap: anywhere; }
+    main p.user { align-self: flex-end; background: #f5f5f7; color: #000; }
+    main p.busy { opacity: 0.6; }
+    section { margin: 0 16px; padding: 14px; border-radius: 18px; background: #2c2c2e; }
+    section b { display: block; }
+    section pre { margin: 8px 0 12px; max-height: 30dvh; overflow: auto; font: 13px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: #c7c7cc; }
+    section div { display: flex; gap: 8px; }
+    section button { flex: 1; }
+    form { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+    textarea { flex: 1; min-width: 0; height: 48px; padding: 12px 18px; border: 0; border-radius: 24px; outline: none; resize: none; background: #2c2c2e; color: inherit; font: inherit; }
+    button { min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: #3a3a3c; color: #f5f5f7; font: inherit; font-weight: 600; }
+    button.main { background: #f5f5f7; color: #000; }
+    label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 500; font-size: 14px; color: #c7c7cc; }
+    input { width: 20px; height: 20px; accent-color: #f5f5f7; }
+    :focus-visible { outline: 2px solid #f5f5f7; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header><span>New</span><label><input id="aloud" type="checkbox"><span id="aloud-text"></span></label></header>
+  <main id="messages" aria-live="polite"></main>
+  <section id="request" hidden>
+    <b id="action"></b>
+    <pre id="detail"></pre>
+    <div><button id="no"></button><button id="yes" class="main"></button></div>
+  </section>
+  <form id="form"><textarea id="text" rows="1" enterkeyhint="send"></textarea><button id="send" class="main"></button></form>
+  <script>
+    const words = "WORDS";
+    const $ = (id) => document.getElementById(id);
+    document.documentElement.lang = words.language;
+    if (location.hash.length > 1) localStorage.token = location.hash.slice(1);
+    history.replaceState(null, '', '/');
+    $('text').placeholder = words.hint;
+    $('yes').textContent = words.yes;
+    $('no').textContent = words.no;
+    $('aloud-text').textContent = words.aloud;
+    $('aloud').checked = localStorage.aloud === 'yes';
+    $('aloud').onchange = () => (localStorage.aloud = $('aloud').checked ? 'yes' : 'no');
+
+    const call = async (path, body) => {
+      const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-New-Token': localStorage.token || '' }, body: body && JSON.stringify(body) });
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    };
+
+    let shown = '';
+    let spoken = null;
+    let busy = false;
+    const bubble = (text, kind) => Object.assign(document.createElement('p'), { textContent: text, className: kind });
+    const draw = (state) => {
+      const key = JSON.stringify(state);
+      if (key === shown) return;
+      shown = key;
+      busy = state.busy;
+      const waiting = state.busy && !state.request ? [bubble('…', 'busy')] : [];
+      $('messages').replaceChildren(...state.messages.map((m) => bubble(m.text, m.role)), ...waiting);
+      $('messages').scrollTop = $('messages').scrollHeight;
+      $('request').hidden = !state.request;
+      $('action').textContent = state.request?.action ?? '';
+      $('detail').textContent = state.request?.detail ?? '';
+      $('send').textContent = busy ? words.stop : words.send;
+      const last = state.messages.filter((m) => m.role === 'new').at(-1)?.text ?? '';
+      if (spoken !== null && last !== spoken && $('aloud').checked) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(last), { lang: words.language }));
+      spoken = last;
+    };
+    const refresh = async () => {
+      try {
+        draw(await call('/state'));
+      } catch {
+        shown = '';
+        $('messages').replaceChildren(bubble(words.lost, 'busy'));
+      }
+    };
+    const submit = async () => {
+      const text = $('text').value.trim();
+      if (busy) await call('/stop', {}).catch(() => {});
+      else if (text) {
+        await call('/ask', { text }).then(() => ($('text').value = ''), () => {});
+      }
+      refresh();
+    };
+    $('form').onsubmit = (e) => (e.preventDefault(), submit());
+    $('text').onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), submit());
+    };
+    $('yes').onclick = () => call('/answer', { yes: true }).then(refresh, refresh);
+    $('no').onclick = () => call('/answer', { yes: false }).then(refresh, refresh);
+    $('send').textContent = words.send;
+    refresh();
+    setInterval(() => document.hidden || refresh(), 1000);
+  </script>
+</body>
+</html>

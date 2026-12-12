@@ -16,9 +16,16 @@ const step = (msg) => console.log(`\n> ${msg}`);
 step('Neutralino binaries');
 run('npx neu update');
 
-step('Vosk runtime + Montserrat font');
+step('Libraries and font');
 mkdirSync('resources/vendor', { recursive: true });
-copyFileSync('node_modules/vosk-browser/dist/vosk.js', 'resources/vendor/vosk.js');
+const LIBRARIES = {
+  'vosk-browser/dist/vosk.js': 'vosk.js',
+  'qrcode-generator/dist/qrcode.js': 'qrcode.js',
+  'onnxruntime-web/dist/ort.wasm.min.mjs': 'ort.wasm.min.mjs',
+  'onnxruntime-web/dist/ort-wasm-simd-threaded.mjs': 'ort-wasm-simd-threaded.mjs',
+  'onnxruntime-web/dist/ort-wasm-simd-threaded.wasm': 'ort-wasm-simd-threaded.wasm',
+};
+for (const [from, to] of Object.entries(LIBRARIES)) copyFileSync(`node_modules/${from}`, `resources/vendor/${to}`);
 for (const subset of ['latin', 'latin-ext']) {
   const file = `montserrat-${subset}-wght-normal.woff2`;
   copyFileSync(`node_modules/@fontsource-variable/montserrat/files/${file}`, `resources/vendor/${file}`);

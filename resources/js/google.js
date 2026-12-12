@@ -10,6 +10,8 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar',
   'https://www.googleapis.com/auth/youtube.readonly',
   'https://www.googleapis.com/auth/yt-analytics.readonly',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
 ];
 const SIGN_IN_TIMEOUT_S = 180;
 
@@ -45,7 +47,7 @@ export async function signIn({ clientId, clientSecret }) {
     grant_type: 'authorization_code',
     redirect_uri: redirect,
   });
-  return tokens.refresh_token;
+  return { refreshToken: tokens.refresh_token, mail: (tokens.scope ?? '').includes('gmail.send') };
 }
 
 async function waitForRedirect(port, address) {

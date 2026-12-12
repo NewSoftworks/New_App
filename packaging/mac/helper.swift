@@ -1,6 +1,8 @@
 import AVFoundation
 import AppKit
 import ApplicationServices
+import Carbon
+import CryptoKit
 
 typealias Arguments = [String: Any]
 
@@ -251,6 +253,19 @@ enum Accessibility {
     return ["window": title.isEmpty ? name : "\(title) - \(name)", "elements": found]
   }
 
+  static func name(at point: CGPoint) -> (name: String, type: String) {
+    var found: AXUIElement?
+    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found)
+    for _ in 0..<4 {
+      guard let element = found else { break }
+      let label = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+        .lazy.compactMap { read(element, $0) as? String }.first { !$0.isEmpty }
+      if let label { return (label, types[read(element, kAXRoleAttribute) as? String ?? ""] ?? "") }
+      found = read(element, kAXParentAttribute).map { $0 as! AXUIElement }
+    }
+    return ("", "")
+  }
+
   private static func read(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
     var value: CFTypeRef?
     AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
@@ -357,35 +372,368 @@ enum Voices {
   }
 }
 
+enum Hotkeys {
+  private static let modifiers: [String: Int] = ["cmd": cmdKey, "win": cmdKey, "ctrl": controlKey, "alt": optionKey, "shift": shiftKey]
+  private static let signature: OSType = 0x4E45_5721
+  private static var registered = [EventHotKeyRef]()
+  private static var names = [String]()
+  private static var listening = false
+
+  static func set(_ names: [String], _ combos: [String]) -> [String] {
+    listen()
+    registered.forEach { UnregisterEventHotKey($0) }
+    registered = []
+    self.names = names
+    return zip(names, combos).enumerated().compactMap { index, entry in
+      let parts = entry.1.split(separator: "+").map(String.init)
+      let flags = parts.compactMap { modifiers[$0] }.reduce(0, |)
+      var key: EventHotKeyRef?
+      guard let code = parts.last.flatMap({ Input.codes[$0] }),
+        RegisterEventHotKey(UInt32(code), UInt32(flags), EventHotKeyID(signature: signature, id: UInt32(index)), GetEventDispatcherTarget(), 0, &key) == noErr,
+        let key
+      else { return entry.0 }
+      registered.append(key)
+      return nil
+    }
+  }
+
+  private static func listen() {
+    guard !listening else { return }
+    listening = true
+    var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ in
+      var id = EventHotKeyID()
+      GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+      Hotkeys.announce(Int(id.id))
+      return noErr
+    }, 1, &pressed, nil, nil)
+  }
+
+  private static func announce(_ index: Int) {
+    guard names.indices.contains(index) else { return }
+    let name = names[index]
+    DispatchQueue.global().async {
+      let until = Date().addingTimeInterval(2)
+      let held: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+      while Date() < until, !CGEventSource.flagsState(.hidSystemState).isDisjoint(with: held) { usleep(15_000) }
+      send("hotkey \(encode(name))")
+    }
+  }
+}
+
+enum Watcher {
+  private static var monitor: Any?
+  private static let keyNames = Dictionary(Input.codes.map { ($1, $0) }, uniquingKeysWith: { max($0, $1) })
+
+  static func start() throws {
+    stop()
+    try Input.requireAccess()
+    monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown], handler: report)
+  }
+
+  static func stop() {
+    monitor.map(NSEvent.removeMonitor)
+    monitor = nil
+  }
+
+  private static func report(_ event: NSEvent) {
+    var action: Arguments = ["app": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""]
+    if event.type != .keyDown {
+      let target = Accessibility.name(at: event.cgEvent?.location ?? Input.cursor)
+      action.merge(["kind": event.type == .rightMouseDown ? "right_click" : "click", "name": target.name, "type": target.type]) { $1 }
+    } else if IsSecureEventInputEnabled() {
+      action["kind"] = "secret"
+    } else {
+      let flags = event.modifierFlags
+      let typed = event.characters ?? ""
+      let printable = typed.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 && !(0xF700...0xF8FF).contains($0.value) }
+      if flags.isDisjoint(with: [.command, .control]), printable, !typed.isEmpty {
+        action.merge(["kind": "type", "text": typed]) { $1 }
+      } else {
+        let held: [(NSEvent.ModifierFlags, String)] = [(.command, "cmd"), (.control, "ctrl"), (.option, "alt"), (.shift, "shift")]
+        let letter = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let key = letter.range(of: "^[a-z0-9]$", options: .regularExpression) != nil ? letter : keyNames[event.keyCode] ?? ""
+        action.merge(["kind": "keys", "text": key, "held": held.filter { flags.contains($0.0) }.map(\.1)]) { $1 }
+      }
+    }
+    send("action \(encode(action))")
+  }
+}
+
+enum Display {
+  static var isFullScreen: Bool {
+    guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != appPid,
+      let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [Arguments]
+    else { return false }
+    let screens = NSScreen.screens.map { CGDisplayBounds($0.displayID) }
+    return windows.contains { window in
+      guard window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier, let box = window[kCGWindowBounds as String] else { return false }
+      return CGRect(dictionaryRepresentation: box as! CFDictionary).map(screens.contains) ?? false
+    }
+  }
+
+  static func picture(maxWidth: Int) throws -> Arguments {
+    guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+      throw Problem("macOS blocks this. Tell the user to allow New in System Settings, Privacy & Security, Screen Recording, then to restart New.")
+    }
+    let screens = onMain { NSScreen.screens.map { CGDisplayBounds($0.displayID) } }
+    let number = screens.firstIndex { $0.contains(Input.cursor) } ?? 0
+    let area = screens[number]
+    let path = NSTemporaryDirectory() + "new-screen-\(UUID().uuidString).jpg"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    _ = try run("/usr/sbin/screencapture", ["-x", "-t", "jpg", "-D", String(number + 1), path])
+    _ = try run("/usr/bin/sips", ["--resampleWidth", String(min(maxWidth, Int(area.width))), "-s", "formatOptions", "75", path])
+    let image = try Data(contentsOf: URL(fileURLWithPath: path)).base64EncodedString()
+    return ["image": image, "x": Int(area.minX), "y": Int(area.minY), "width": Int(area.width), "height": Int(area.height)]
+  }
+}
+
+extension NSScreen {
+  var displayID: CGDirectDisplayID {
+    (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+  }
+}
+
+enum Music {
+  private static let players = ["com.spotify.client": "Spotify", "com.apple.Music": "Music"]
+  private static let actions = ["play": "play", "pause": "pause", "next": "next track", "previous": "previous track"]
+
+  private static func script(_ text: String) throws -> String {
+    try run("/usr/bin/osascript", ["-e", text]).trimmingCharacters(in: .newlines)
+  }
+
+  static func control(_ action: String) throws -> Any {
+    let running = players.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.key).isEmpty }.map(\.value)
+    guard let app = try running.first(where: { try script("tell application \"\($0)\" to player state as text") == "playing" }) ?? running.first else {
+      return NSNull()
+    }
+    if let command = actions[action] {
+      _ = try script("tell application \"\(app)\" to \(command)")
+      usleep(700_000)
+    }
+    let parts = try script("""
+      tell application "\(app)"
+        if player state is stopped then return "stopped"
+        return (player state as text) & linefeed & name of current track & linefeed & artist of current track & linefeed & album of current track
+      end tell
+      """).components(separatedBy: "\n")
+    let part = { (i: Int) in parts.indices.contains(i) ? parts[i] : "" }
+    return ["title": part(1), "artist": part(2), "album": part(3), "app": app, "playing": part(0) == "playing"]
+  }
+
+  static func volume(_ percent: Int?) throws -> Int {
+    if let percent { _ = try script("set volume output volume \(max(0, min(100, percent)))") }
+    return Int(try script("output volume of (get volume settings)")) ?? 0
+  }
+}
+
+enum Secrets {
+  private static let item = ["-s", "io.github.newsoftworks.new", "-a", "New"]
+
+  private static func key() throws -> SymmetricKey {
+    if let saved = try? run("/usr/bin/security", ["find-generic-password"] + item + ["-w"]),
+      let bytes = Data(base64Encoded: saved.trimmingCharacters(in: .whitespacesAndNewlines)) {
+      return SymmetricKey(data: bytes)
+    }
+    let key = SymmetricKey(size: .bits256)
+    let text = key.withUnsafeBytes { Data($0).base64EncodedString() }
+    _ = try run("/usr/bin/security", ["-i"], input: "add-generic-password -U \(item.joined(separator: " ")) -w \(text)\n")
+    guard (try? run("/usr/bin/security", ["find-generic-password"] + item + ["-w"])) != nil else { throw Problem("The keychain is not available") }
+    return key
+  }
+
+  static func protect(_ text: String) throws -> String {
+    guard let sealed = try AES.GCM.seal(Data(text.utf8), using: key()).combined else { throw Problem("The keys could not be protected") }
+    return sealed.base64EncodedString()
+  }
+
+  static func unprotect(_ text: String) throws -> String {
+    let sealed = try AES.GCM.SealedBox(combined: Data(base64Encoded: text) ?? Data())
+    return String(decoding: try AES.GCM.open(sealed, using: key()), as: UTF8.self)
+  }
+}
+
+final class PhoneServer {
+  private final class Pending {
+    let ready = DispatchSemaphore(value: 0)
+    var reply: (status: Int, type: String, body: String) = (504, "text/plain", "")
+  }
+
+  private let maxBytes = 120_000
+  private let lock = NSLock()
+  private var waiting = [Int: Pending]()
+  private var lastId = 0
+  private var server: Int32 = -1
+
+  func start(port: UInt16) throws -> [String] {
+    stop()
+    let own = try Web.listen(on: port, address: "0.0.0.0")
+    server = own
+    Thread.detachNewThread { [weak self] in
+      while true {
+        let client = accept(own, nil, nil)
+        if client < 0 { return }
+        Thread.detachNewThread {
+          self?.handle(client)
+          close(client)
+        }
+      }
+    }
+    return Web.ownAddress.map { [$0] } ?? []
+  }
+
+  func stop() {
+    if server >= 0 {
+      shutdown(server, SHUT_RDWR)
+      close(server)
+    }
+    server = -1
+  }
+
+  func answer(_ id: Int, status: Int, type: String, body: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    waiting[id]?.reply = (status, type, body)
+    waiting[id]?.ready.signal()
+  }
+
+  private func handle(_ client: Int32) {
+    Web.setPatience(client, seconds: 5)
+    let end = Data("\r\n\r\n".utf8)
+    var data = Data()
+    var bytes = [UInt8](repeating: 0, count: 8192)
+    func more() -> Bool {
+      let count = recv(client, &bytes, bytes.count, 0)
+      guard count > 0, data.count < maxBytes else { return false }
+      data.append(contentsOf: bytes.prefix(count))
+      return true
+    }
+    while data.range(of: end) == nil { guard more() else { return } }
+    guard let split = data.range(of: end) else { return }
+    let lines = String(decoding: data[..<split.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+    let request = lines[0].split(separator: " ").map(String.init)
+    let header = { (name: String) -> String in
+      lines.dropFirst().first { $0.lowercased().hasPrefix(name.lowercased() + ":") }
+        .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
+    }
+    let length = Int(header("Content-Length")) ?? 0
+    guard request.count > 1, (0...100_000).contains(length) else { return }
+    while data.count - split.upperBound < length { guard more() else { return } }
+    let body = String(decoding: data[split.upperBound...].prefix(length), as: UTF8.self)
+
+    let pending = Pending()
+    lock.lock()
+    lastId += 1
+    let id = lastId
+    waiting[id] = pending
+    lock.unlock()
+    send("web \(encode(["id": id, "method": request[0], "path": request[1], "token": header("X-New-Token"), "body": body]))")
+    _ = pending.ready.wait(timeout: .now() + 30)
+    lock.lock()
+    waiting[id] = nil
+    let reply = pending.reply
+    lock.unlock()
+    Web.write(client, """
+      HTTP/1.1 \(reply.status) New\r
+      Content-Type: \(reply.type); charset=utf-8\r
+      Content-Length: \(reply.body.utf8.count)\r
+      Cache-Control: no-store\r
+      X-Frame-Options: DENY\r
+      Referrer-Policy: no-referrer\r
+      Connection: close\r
+      \r
+      \(reply.body)
+      """)
+  }
+}
+
 enum Web {
-  static func waitForPage(port: UInt16, page: String, seconds: Double) throws -> String {
+  static func listen(on port: UInt16, address text: String) throws -> Int32 {
     let server = socket(AF_INET, SOCK_STREAM, 0)
-    defer { close(server) }
     var reuse: Int32 = 1
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
-    var address = sockaddr_in()
-    address.sin_family = sa_family_t(AF_INET)
-    address.sin_port = port.bigEndian
-    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var address = socketAddress(text, port)
     let bound = withUnsafePointer(to: &address) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
     }
-    guard bound == 0, listen(server, 5) == 0 else { throw Problem("The sign-in page could not be opened") }
+    guard bound == 0, Darwin.listen(server, 8) == 0 else {
+      close(server)
+      throw Problem("Port \(port) is already in use")
+    }
+    return server
+  }
 
+  static var ownAddress: String? {
+    let probe = socket(AF_INET, SOCK_DGRAM, 0)
+    defer { close(probe) }
+    var target = socketAddress("192.0.2.1", 9)
+    var own = sockaddr_in()
+    var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let connected = withUnsafePointer(to: &target) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(probe, $0, size) }
+    }
+    guard connected == 0 else { return nil }
+    _ = withUnsafeMutablePointer(to: &own) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(probe, $0, &size) }
+    }
+    return String(cString: inet_ntoa(own.sin_addr))
+  }
+
+  private static func socketAddress(_ text: String, _ port: UInt16) -> sockaddr_in {
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    address.sin_addr.s_addr = inet_addr(text)
+    return address
+  }
+
+  static func setPatience(_ client: Int32, seconds: Int) {
+    var patience = timeval(tv_sec: seconds, tv_usec: 0)
+    var noSignal: Int32 = 1
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+    setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+  }
+
+  static func write(_ client: Int32, _ text: String) {
+    var left = Data(text.utf8)
+    while !left.isEmpty {
+      let sent = left.withUnsafeBytes { Darwin.send(client, $0.baseAddress, $0.count, 0) }
+      guard sent > 0 else { return }
+      left = Data(left.dropFirst(sent))
+    }
+  }
+
+  static func request(_ method: String, _ address: String, headers: [String: Any], body: String) throws -> Arguments {
+    guard let url = URL(string: address) else { throw Problem("This is not an address: \(address)") }
+    var request = URLRequest(url: url, timeoutInterval: 15)
+    request.httpMethod = method
+    for (name, value) in headers { request.setValue("\(value)", forHTTPHeaderField: name) }
+    if !body.isEmpty { request.httpBody = Data(body.utf8) }
+    let done = DispatchSemaphore(value: 0)
+    var result: (data: Data?, response: URLResponse?, error: Error?)
+    URLSession.shared.dataTask(with: request) { result = ($0, $1, $2); done.signal() }.resume()
+    done.wait()
+    if let error = result.error { throw error }
+    let status = (result.response as? HTTPURLResponse)?.statusCode ?? 0
+    return ["status": status, "body": String(decoding: result.data ?? Data(), as: UTF8.self)]
+  }
+
+  static func waitForPage(port: UInt16, page: String, seconds: Double) throws -> String {
+    let server = try listen(on: port, address: "127.0.0.1")
+    defer { close(server) }
     let until = Date().addingTimeInterval(seconds)
     while Date() < until {
       var waiting = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
       guard poll(&waiting, 1, 500) > 0 else { continue }
       let client = accept(server, nil, nil)
       defer { close(client) }
-      var patience = timeval(tv_sec: 2, tv_usec: 0)
-      setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+      setPatience(client, seconds: 2)
       var bytes = [UInt8](repeating: 0, count: 8192)
       let count = recv(client, &bytes, bytes.count, 0)
       let words = String(decoding: bytes.prefix(max(0, count)), as: UTF8.self).split(separator: " ")
       guard words.count > 1, words[1].hasPrefix("/?"), words[1].contains("code=") || words[1].contains("error=") else { continue }
-      let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)"
-      _ = reply.withCString { Darwin.send(client, $0, strlen($0), 0) }
+      write(client, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)")
       return String(words[1].dropFirst(2))
     }
     return ""
@@ -410,6 +758,7 @@ func launch(_ target: String) throws -> String {
 let frontApp = FrontApp()
 let microphone = Microphone()
 let speaker = Speaker()
+let phoneServer = PhoneServer()
 
 func answer(_ command: String, _ args: Arguments) throws -> Any {
   let text = { (name: String) in args[name] as? String ?? "" }
@@ -436,6 +785,19 @@ func answer(_ command: String, _ args: Arguments) throws -> Any {
   case "pauseSound": onMain { speaker.pause() }
   case "waitForPage": return try Web.waitForPage(port: UInt16(number("port")), page: text("page"), seconds: number("seconds"))
   case "launch": return try launch(text("target"))
+  case "hotkeys": return onMain { Hotkeys.set(args["names"] as? [String] ?? [], args["combos"] as? [String] ?? []) }
+  case "watchActions": try onMain { args["on"] as? Bool == true ? try Watcher.start() : Watcher.stop() }
+  case "fullscreen": return onMain { Display.isFullScreen }
+  case "screenshot": return try Display.picture(maxWidth: Int(number("maxWidth")))
+  case "media": return try Music.control(text("action"))
+  case "volume": return try Music.volume((args["percent"] as? NSNumber)?.intValue)
+  case "protect": return try Secrets.protect(text("text"))
+  case "unprotect": return try Secrets.unprotect(text("text"))
+  case "send": return try Web.request(text("method"), text("url"), headers: args["headers"] as? Arguments ?? [:], body: text("body"))
+  case "serve":
+    if args["on"] as? Bool == true { return try phoneServer.start(port: UInt16(number("port"))) }
+    phoneServer.stop()
+  case "answer": phoneServer.answer(Int(number("id")), status: Int(number("status")), type: text("type"), body: text("body"))
   default: throw Problem("Unknown command: \(command)")
   }
   return true
@@ -453,4 +815,5 @@ Thread.detachNewThread {
   }
   exit(0)
 }
-RunLoop.main.run()
+NSApplication.shared.setActivationPolicy(.accessory)
+NSApplication.shared.run()

@@ -1,19 +1,18 @@
-import { t } from './i18n.js';
-import { MAX_TEAM } from './team.js';
+import { t } from '../i18n.js';
+import { MAX_TEAM } from '../team.js';
+import { cloneCard } from './fields.js';
 
 const list = document.getElementById('team-list');
-const template = document.getElementById('team-member');
 const addButton = document.getElementById('team-add');
 
-export function setupTeam(team, { windowsVoices, provider }) {
+export function setupTeam(team, { localVoices, provider }) {
   const add = ({ name = '', role = '', voice = {} } = {}) => {
-    const card = template.content.firstElementChild.cloneNode(true);
+    const card = cloneCard('team-member');
     const field = (key) => card.querySelector(`[data-field="${key}"]`);
-    for (const label of card.querySelectorAll('[data-i18n]')) label.textContent = t(label.dataset.i18n);
     field('name').value = name;
     field('role').value = role;
     field('role').placeholder = t('teamRoleHint');
-    field('windows').replaceChildren(new Option(t('sameVoice'), ''), ...windowsVoices.map((v) => new Option(v.name, v.name)));
+    field('windows').replaceChildren(new Option(t('sameVoice'), ''), ...localVoices.map((v) => new Option(v.name, v.name)));
     for (const key of ['windows', 'elevenlabs', 'fish']) field(key).value = voice[key] ?? '';
     for (const key of ['elevenlabs', 'fish']) field(key).placeholder = t('sameVoice');
     card.querySelector('button').onclick = () => {
@@ -29,7 +28,7 @@ export function setupTeam(team, { windowsVoices, provider }) {
     addButton.hidden = list.children.length >= MAX_TEAM;
   };
 
-  const read = () =>
+  const members = () =>
     [...list.children]
       .map((card) => {
         const value = (key) => card.querySelector(`[data-field="${key}"]`).value.trim();
@@ -49,5 +48,5 @@ export function setupTeam(team, { windowsVoices, provider }) {
     card.querySelector('input').focus();
   };
   refresh();
-  return { read, refresh };
+  return { read: () => ({ team: members() }), refresh };
 }

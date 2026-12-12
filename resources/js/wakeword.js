@@ -1,6 +1,21 @@
-import { openMicrophone } from './microphone.js';
+import { retry } from './files.js';
+import { loudness, openMicrophone } from './microphone.js';
+import { joinSamples } from './recorder.js';
 
-const MODEL_URL = '/models/wake-model.tar.gz';
+const WAKE_MODEL = '/models/wake-model.tar.gz';
+const RECENT_SECONDS = 2.2;
+
+const models = new Map();
+
+export function createModel(url = WAKE_MODEL) {
+  if (!models.has(url)) {
+    models.set(url, retry(() => Vosk.createModel(url), 3).catch((err) => {
+      models.delete(url);
+      throw err;
+    }));
+  }
+  return models.get(url);
+}
 
 export const DEFAULT_WAKE_PHRASES = 'hey new, okay new';
 const CLOSE_WORDS = ['close', 'stop', 'bye'];
@@ -29,10 +44,10 @@ const MIN_CONFIDENCE = 0.9;
 const COOLDOWN_MS = 2500;
 
 export class WakeWordListener extends EventTarget {
-  #model = null;
   #audio = null;
   #lastHeard = {};
   #commands = [];
+  #recent = [];
 
   async start(mic, wakePhrases = parsePhrases(DEFAULT_WAKE_PHRASES)) {
     await this.stop();
@@ -40,19 +55,30 @@ export class WakeWordListener extends EventTarget {
       { event: 'wake', phrases: wakePhrases },
       { event: 'close', phrases: closePhrases(wakePhrases) },
     ];
-    this.#model ??= await Vosk.createModel(MODEL_URL);
-
+    const model = await createModel();
+    this.#recent = [];
     const microphone = await openMicrophone(mic);
     const { sampleRate } = microphone;
-    const recognizer = new this.#model.KaldiRecognizer(sampleRate, grammarFor(this.#commands));
+    const recognizer = new model.KaldiRecognizer(sampleRate, grammarFor(this.#commands));
     recognizer.setWords(true);
     recognizer.on('result', (m) => this.#check(m.result.result ?? []));
 
     microphone.listen((samples) => {
       recognizer.acceptWaveformFloat(samples, sampleRate);
-      this.dispatchEvent(new CustomEvent('audio', { detail: { samples, sampleRate, level: rms(samples) } }));
+      this.#remember(samples, sampleRate);
+      this.dispatchEvent(new CustomEvent('audio', { detail: { samples, sampleRate, level: loudness(samples) } }));
     });
     this.#audio = { microphone, recognizer };
+  }
+
+  recentAudio() {
+    return { samples: joinSamples(this.#recent), sampleRate: this.#audio.microphone.sampleRate };
+  }
+
+  #remember(samples, sampleRate) {
+    this.#recent.push(samples);
+    const wanted = Math.ceil((RECENT_SECONDS * sampleRate) / samples.length);
+    if (this.#recent.length > wanted) this.#recent.shift();
   }
 
   async stop() {
@@ -79,10 +105,4 @@ function containsSurely(words, phrase) {
     if (phrase.every((word, j) => words[i + j].word === word && words[i + j].conf >= MIN_CONFIDENCE)) return true;
   }
   return false;
-}
-
-function rms(samples) {
-  let sum = 0;
-  for (const s of samples) sum += s * s;
-  return Math.sqrt(sum / samples.length);
 }

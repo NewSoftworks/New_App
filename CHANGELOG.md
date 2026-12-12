@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.1.0 (2026-12-12)
+
+### Talking with New
+
+- **Keyboard shortcuts:** talk to New (Ctrl+Alt+N), type to it (T), dictate (D), or use the selected text (X).
+- **Dictation:** say "take dictation" and New types what you say in any app.
+- **Selected text:** "translate this", "fix this", "explain this".
+- **Live translation:** out loud between two people, or as subtitles for a video (Windows and Linux).
+- **Voice recognition:** New can answer only to your voice. It is not a lock.
+- **Memory:** New remembers what you tell it about yourself. Read, change or erase it in Settings.
+
+### Doing things
+
+- **Sees the screen:** looks at a real picture of it, for games, images and apps that list nothing.
+- **Routines:** several things in one sentence, or every day at a set time. **Learn by watching:** do it once, New repeats it.
+- **Watch and tell:** "tell me when the download is done". It checks with a small command, without using the AI.
+- **Morning brief:** weather, calendar, emails, news and YouTube.
+- **Music**, **Discord**, **OBS** and **Home Assistant**.
+- **Gmail:** reads emails, and sends one only after you say yes.
+- **YouTube helper:** titles, descriptions and ideas from your best videos.
+- **Game mode:** a tiny bubble and short answers when an app fills the screen.
+
+### More
+
+- **Plugins:** import one, write one, or ask New to make it. The guide is in Settings.
+- **Phone remote:** scan a code to talk to New from your phone, on your own Wi-Fi.
+- **More AI services:** Anthropic, Gemini, Mistral, DeepSeek, xAI, OpenRouter, Ollama, or any OpenAI compatible address.
+- **Fully offline mode** with Ollama: hearing, thinking and speaking on your computer.
+- **Automatic updates:** New offers new versions, checks the download and restarts.
+- **Safer keys:** encrypted by Windows, or with the keychain on macOS and the keyring on Linux.
+- Settings has tabs.
+
+### Fixed
+
+- The default OpenAI model of 1.0 was shut down by OpenAI. New now uses a current one.
+- New could stay open in the background after Quit.
+- On macOS, New sometimes started without its icon and did nothing.
+
+### Good to know
+
+- For Gmail, enable the Gmail API in Google Cloud and connect Google again.
+- 1.0 cannot update itself: download 1.1 once, and the next ones come by themselves.
+
 ## 1.0.0 (2026-12-12)
 
 The first full release. Everything below is new since the Beta.

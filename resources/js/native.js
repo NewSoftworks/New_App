@@ -1,6 +1,12 @@
-import { base64ToBytes, bytesToBase64, dataFolder, isMac, isWindows, shString } from './platform.js';
+import { readAsset } from './files.js';
+import { base64ToBytes, bytesToBase64, dataFolder, isMac, isWindows, psString, shString } from './platform.js';
 
-const SETTINGS_SIZE = { width: 560, height: 760 };
+const WINDOWS = {
+  overlay: {},
+  settings: { width: 560, height: 760 },
+  prompt: { width: 560, height: 72, atBottom: true },
+};
+const WINDOWS_HELPER = ['Output.cs', 'Window.cs', 'Input.cs', 'Keyboard.cs', 'Sound.cs', 'Web.cs', 'main.ps1'];
 const ANSWER_TIMEOUT_MS = 20000;
 const SLOW_ANSWER_MS = 120000;
 
@@ -11,22 +17,29 @@ const handlers = new Map();
 
 export const onHelperEvent = (name, handler) => handlers.set(name, handler);
 export const onReopen = (handler) => onHelperEvent('reopen', handler);
+const onValue = (name) => (handler) => onHelperEvent(name, (payload) => handler(fromBase64(payload)));
+export const onHotkey = onValue('hotkey');
+export const onUserAction = onValue('action');
+export const onWebRequest = onValue('web');
 
 async function helperCommand() {
   const title = await Neutralino.window.getTitle();
-  const { width, height } = SETTINGS_SIZE;
   if (isMac) return `exec ${shString(`${NL_PATH}/new-helper`)} ${NL_PID}`;
 
-  const script = await (await fetch(isWindows ? '/helpers/windows.ps1' : '/helpers/linux.py')).text();
   if (isWindows) {
-    const path = `${await Neutralino.os.getPath('temp')}\\hey-new-window.ps1`;
-    await Neutralino.filesystem.writeFile(path, script);
-    const vars = `$AppPid=${NL_PID}; $Title='${title}'; $SettingsWidth=${width}; $SettingsHeight=${height}; `;
-    return `powershell -NoProfile -NonInteractive -Command "${vars}iex ([IO.File]::ReadAllText('${path}'))"`;
+    const folder = `${await Neutralino.os.getPath('temp')}\\new-helper`;
+    await Neutralino.filesystem.createDirectory(folder).catch(() => {});
+    await Promise.all(WINDOWS_HELPER.map((name) => unpack(`/helpers/windows/${name}`, `${folder}\\${name}`)));
+    const vars = `$AppPid=${NL_PID}; $Title='${title}'; $Folder=${psString(folder)}; `;
+    return `powershell -NoProfile -NonInteractive -Command "${vars}iex ([IO.File]::ReadAllText($Folder + '\\main.ps1'))"`;
   }
   const path = `${await dataFolder()}/helper.py`;
-  await Neutralino.filesystem.writeFile(path, script);
-  return `exec python3 ${shString(path)} ${NL_PID} ${shString(title)} ${width} ${height}`;
+  await unpack('/helpers/linux.py', path);
+  return `exec python3 ${shString(path)} ${NL_PID} ${shString(title)}`;
+}
+
+async function unpack(source, target) {
+  await Neutralino.filesystem.writeFile(target, await readAsset(source));
 }
 
 function startHelper() {
@@ -81,8 +94,9 @@ async function call(command, args = {}, extraMs = 0) {
 let screen = null;
 
 export async function setWindowMode(mode, onScreen = 0) {
-  const result = await call(mode, { screen: onScreen });
-  if (isMac && mode === 'settings') await placeSettings(result);
+  const size = WINDOWS[mode];
+  const result = await call(mode === 'overlay' ? 'overlay' : 'settings', { screen: onScreen, ...size });
+  if (isMac && mode !== 'overlay') await placeWindow(result, size);
   if (mode === 'overlay') screen = result;
 }
 
@@ -91,12 +105,15 @@ export async function resizeWindow(width, height) {
   await Neutralino.window.setBorderless(true);
 }
 
-async function placeSettings({ work: [left, top, right, bottom] }) {
-  const width = Math.min(SETTINGS_SIZE.width, right - left);
-  const height = Math.min(SETTINGS_SIZE.height, bottom - top);
-  await Neutralino.window.setAlwaysOnTop(false);
+const BOTTOM_GAP = 28;
+
+async function placeWindow({ work: [left, top, right, bottom] }, size) {
+  const width = Math.min(size.width, right - left);
+  const height = Math.min(size.height, bottom - top);
+  const fromTop = size.atBottom ? bottom - top - height - BOTTOM_GAP : (bottom - top - height) / 2;
+  await Neutralino.window.setAlwaysOnTop(Boolean(size.atBottom));
   await resizeWindow(width, height);
-  await Neutralino.window.move(Math.round(left + (right - left - width) / 2), Math.round(top + (bottom - top - height) / 2));
+  await Neutralino.window.move(Math.round(left + (right - left - width) / 2), Math.round(top + fromTop));
 }
 
 export const getScreen = () => screen;
@@ -108,6 +125,23 @@ export const scroll = (notches) => call('scroll', { notches });
 export const typeText = (text, msPerKey = 12) => call('type', { text, msPerKey }, text.length * (msPerKey + 16));
 export const pressKeys = (keys) => call('keys', { keys });
 export const screenElements = (withText = false) => call('elements', { withText });
+
+export const screenPicture = (maxWidth = 1280) => call('screenshot', { maxWidth });
+export const isFullScreen = () => call('fullscreen');
+
+export const registerHotkeys = (shortcuts) => call('hotkeys', { names: Object.keys(shortcuts), combos: Object.values(shortcuts) });
+export const watchUserActions = (on) => call('watchActions', { on });
+export const controlMedia = (action) => call('media', { action });
+export const setVolume = (percent) => call('volume', { percent });
+export const recordSystemSound = (on) => call('recordSystem', { on });
+
+export const protect = (text) => call('protect', { text });
+export const unprotect = (text) => call('unprotect', { text });
+
+export const sendRequest = ({ method = 'GET', url, headers = {}, body = '' }) => call('send', { method, url, headers, body });
+export const startWebServer = (port) => call('serve', { on: true, port });
+export const stopWebServer = () => call('serve', { on: false });
+export const answerWebRequest = (answer) => call('answer', answer);
 
 export const microphones = () => call('microphones');
 export const startMicrophone = (id) => call('record', { id }, SLOW_ANSWER_MS);

@@ -42,10 +42,12 @@ const HUSH = [
 ];
 const MADE_UP = /sous-?titr|amara\.org|merci d.avoir regard|thanks? (you )?for watching|subtitles by/i;
 
+export const isNoise = (words) => MADE_UP.test(words);
+
 export function judge(words, { said, full, wakePhrases }) {
   const plain = normalize(words);
   if (YES.includes(plain) && /\?\W*$/.test(full) && said.length > full.length * 0.7) return 'talk';
-  if (!plain || MADE_UP.test(words) || GO_ON.includes(plain)) return 'goOn';
+  if (!plain || isNoise(words) || GO_ON.includes(plain)) return 'goOn';
   if (HUSH.includes(plain) || parsePhrases(wakePhrases).includes(plain)) return 'hush';
 
   const own = new Set(normalize(said).split(' ').slice(-25));
@@ -53,5 +55,5 @@ export function judge(words, { said, full, wakePhrases }) {
   return heard.filter((word) => own.has(word)).length >= heard.length * 0.75 ? 'goOn' : 'talk';
 }
 
-const normalize = (text) =>
+export const normalize = (text = '') =>
   text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

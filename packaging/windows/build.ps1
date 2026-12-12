@@ -8,7 +8,7 @@ function Invoke-Tool($tool, $arguments) {
   if ($LASTEXITCODE) { throw "$tool failed" }
 }
 
-Invoke-Tool npx @('neu', 'build', '--release', '--embed-resources')
+Invoke-Tool npm @('run', 'pack')
 Invoke-Tool node @('scripts/icon.mjs', 'resources/icons/app.png', 'dist/new.ico')
 Copy-Item dist\hey-new\hey-new-win_x64.exe "release\New-$version-windows-x64-portable.exe"
 

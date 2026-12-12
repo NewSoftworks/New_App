@@ -1,17 +1,23 @@
 {
   "name": "hey-new",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Voice assistant for Windows, Linux and macOS that lives in the tray: say \"Hey New\" and talk.",
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "dev": "neu run",
-    "build": "neu build --release --embed-resources && node -e \"fs.mkdirSync('build',{recursive:true});fs.copyFileSync('dist/hey-new/hey-new-win_x64.exe','build/New.exe')\""
+    "dev": "npm run bundle && neu run",
+    "build": "npm run pack && node -e \"fs.mkdirSync('build',{recursive:true});fs.copyFileSync('dist/hey-new/hey-new-win_x64.exe','build/New.exe')\"",
+    "version-to": "node scripts/version.mjs",
+    "bundle": "esbuild resources/js/main.js --bundle --charset=utf8 --external:/vendor/* --outfile=resources/app.js --log-level=warning",
+    "pack": "npm run bundle && neu build --release --embed-resources"
   },
   "devDependencies": {
     "@fontsource-variable/montserrat": "^5.3.1",
     "@neutralinojs/neu": "^11.8.0",
+    "esbuild": "^0.28.2",
+    "onnxruntime-web": "^1.31.1",
+    "qrcode-generator": "^2.0.4",
     "vosk-browser": "0.0.8"
   },
   "license": "MIT"

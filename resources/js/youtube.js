@@ -5,6 +5,7 @@ const DATA = 'https://www.googleapis.com/youtube/v3';
 const ANALYTICS = 'https://youtubeanalytics.googleapis.com/v2/reports';
 const METRICS = ['views', 'estimatedMinutesWatched', 'averageViewDuration', 'subscribersGained', 'subscribersLost', 'likes', 'comments'];
 const LATEST_VIDEOS = 8;
+const MOST_VIDEOS = 25;
 const DAY_MS = 86400000;
 
 export async function getChannel() {
@@ -47,6 +48,25 @@ export async function channelStats(days) {
       { label: t('statGained', { days }), value: signed(now.subscribersGained - now.subscribersLost) },
     ],
   };
+}
+
+export async function bestVideos() {
+  const channel = await getChannel();
+  if (!channel) return 'This Google account has no YouTube channel.';
+  const date = (back) => new Date(Date.now() - back * DAY_MS).toISOString().slice(0, 10);
+  const { rows = [] } = await google(ANALYTICS, {
+    params: {
+      ids: 'channel==MINE', startDate: date(365), endDate: date(1), dimensions: 'video', sort: '-views', maxResults: MOST_VIDEOS,
+      metrics: 'views,averageViewPercentage,likes,subscribersGained',
+    },
+  });
+  if (!rows.length) return 'No video was watched this year.';
+  const { items } = await google(`${DATA}/videos`, { params: { part: 'snippet', id: rows.map(([id]) => id).join(',') } });
+  const lines = rows.flatMap(([id, views, watched, likes, gained]) => {
+    const video = items.find((item) => item.id === id);
+    return video ? `"${video.snippet.title}": ${views} views, ${Math.round(watched)}% watched, ${likes} likes, ${gained} subscribers gained` : [];
+  });
+  return `Videos of this year, from most to least viewed:\n${lines.join('\n')}\n\nDescription of the best one:\n${items.find((i) => i.id === rows[0][0])?.snippet.description.slice(0, 600) ?? ''}`;
 }
 
 async function period(days, ago) {

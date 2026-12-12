@@ -6,13 +6,14 @@ import {
   BUBBLE_STYLES,
   CUSTOM_STYLE,
   ORB_SHAPES,
-} from './bubble-styles.js';
-import { dressBubble } from './bubble.js';
-import { t } from './i18n.js';
-import { getScreen } from './native.js';
-import { writeText } from './overlay.js';
+} from '../bubble-styles.js';
+import { dressBubble } from '../bubble.js';
+import { GAME_MODES } from '../features/game.js';
+import { t } from '../i18n.js';
+import { getScreen } from '../native.js';
+import { writeText } from '../overlay.js';
+import { $, fillSelect } from './fields.js';
 
-const $ = (id) => document.getElementById(id);
 const CHOICES = {
   style: [...Object.keys(BUBBLE_STYLES), CUSTOM_STYLE],
   size: BUBBLE_SIZES,
@@ -25,6 +26,7 @@ const CHOICES = {
 export function setupBubble(settings) {
   let bubble = { ...settings.bubble };
   const inputs = [...document.querySelectorAll('[data-look]')];
+  fillSelect($('game-mode'), GAME_MODES.map((mode) => [mode, t(`game-${mode}`)]), settings.gameMode);
   const lightSwitch = $('light-mode');
   lightSwitch.checked = settings.light;
 
@@ -69,5 +71,5 @@ export function setupBubble(settings) {
   showValues();
   preview();
   replay();
-  return () => ({ bubble, light: lightSwitch.checked });
+  return { read: () => ({ bubble, light: lightSwitch.checked, gameMode: $('game-mode').value }) };
 }

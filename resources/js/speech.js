@@ -30,14 +30,14 @@ function tidy(text) {
 
 const audioCache = new Map();
 
-export function startSpeaking(text, voice, { cache = false, signal } = {}) {
+export function startSpeaking(text, voice, { cache = false, signal, language = '' } = {}) {
   const spoken = spokenText(text, voice.provider);
   const player =
     voice.provider !== 'windows'
-      ? audioPlayer(spoken, () => cloudAudio(spoken, voice, cache))
+      ? audioPlayer(spoken, () => cloudAudio(spoken, voice, cache, language))
       : isWindows
-        ? windowsPlayer(spoken, voice.windowsVoice)
-        : audioPlayer(spoken, () => localAudio(spoken, voice.windowsVoice));
+        ? windowsPlayer(spoken, voice.windowsVoice, language)
+        : audioPlayer(spoken, () => localAudio(spoken, voice.windowsVoice, language));
   if (signal?.aborted) player.stop();
   signal?.addEventListener('abort', player.stop, { once: true });
   return player;
@@ -45,26 +45,26 @@ export function startSpeaking(text, voice, { cache = false, signal } = {}) {
 
 export const speak = (text, voice, options) => startSpeaking(text, voice, options).done;
 
-async function localAudio(text, voiceName) {
+async function localAudio(text, voiceName, language) {
   const path = `${await dataFolder()}/speech.wav`;
-  await synthesizeLocally(text, (await findVoice(voiceName))?.name ?? '', path);
+  await synthesizeLocally(text, (await findVoice(voiceName, language))?.name ?? '', path);
   return path;
 }
 
-async function cloudAudio(text, voice, cache) {
+async function cloudAudio(text, voice, cache, language) {
   const key = JSON.stringify([voice.provider, voice.elevenVoiceId, voice.fishVoiceId, text]);
-  const audio = audioCache.get(key) ?? (await synthesize(text, voice));
+  const audio = audioCache.get(key) ?? (await synthesize(text, voice, language));
   if (cache) audioCache.set(key, audio);
   return audio;
 }
 
-function synthesize(text, voice) {
+function synthesize(text, voice, language) {
   if (voice.provider === 'elevenlabs') {
     requireKeys(voice.elevenKey, voice.elevenVoiceId);
     return elevenlabs.synthesize({ apiKey: voice.elevenKey, voiceId: voice.elevenVoiceId, text });
   }
   requireKeys(voice.fishKey, voice.fishVoiceId);
-  return fish.synthesize({ apiKey: voice.fishKey, voiceId: voice.fishVoiceId, text, language: systemLanguage });
+  return fish.synthesize({ apiKey: voice.fishKey, voiceId: voice.fishVoiceId, text, language: language || systemLanguage });
 }
 
 function requireKeys(...values) {
@@ -120,7 +120,7 @@ function audioPlayer(text, load) {
   };
 }
 
-function windowsPlayer(text, voiceName) {
+function windowsPlayer(text, voiceName, language) {
   let run = 0;
   let position = 0;
   let finish;
@@ -128,7 +128,7 @@ function windowsPlayer(text, voiceName) {
 
   const play = async (from) => {
     const mine = ++run;
-    const voice = await findVoice(voiceName);
+    const voice = await findVoice(voiceName, language);
     if (mine !== run) return;
     const utterance = new SpeechSynthesisUtterance(text.slice(from));
     utterance.lang = voice?.lang ?? systemLanguage;
@@ -183,7 +183,9 @@ export function pickDefaultVoice(voices, lang = systemLanguage) {
   );
 }
 
-async function findVoice(name) {
+async function findVoice(name, language) {
   const voices = await listLocalVoices();
-  return voices.find((v) => v.name === name) ?? pickDefaultVoice(voices);
+  const chosen = voices.find((v) => v.name === name) ?? pickDefaultVoice(voices);
+  if (!language || !chosen || baseLanguage(chosen.lang) === baseLanguage(language)) return chosen;
+  return pickDefaultVoice(voices, language);
 }

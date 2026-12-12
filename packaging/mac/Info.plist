@@ -13,6 +13,8 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>New listens for its name and for what you ask.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>New talks to your phone and your smart home when you turn them on.</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSAppleEventsUsageDescription</key><string>New controls apps when you ask it to.</string>
 </dict>
 </plist>

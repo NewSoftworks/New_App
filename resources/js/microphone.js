@@ -1,5 +1,5 @@
 import { isWindows } from './platform.js';
-import { microphones, onHelperEvent, startMicrophone, stopMicrophone } from './native.js';
+import { microphones, onHelperEvent, recordSystemSound, startMicrophone, stopMicrophone } from './native.js';
 
 const HELPER_RATE = 16000;
 
@@ -61,6 +61,26 @@ async function openHelperMicrophone(mic) {
       await stopMicrophone();
     },
   };
+}
+
+export async function openSystemSound() {
+  const sound = new EventTarget();
+  onHelperEvent('system', (data) => {
+    const samples = decodeSamples(data);
+    sound.dispatchEvent(new CustomEvent('audio', { detail: { samples, sampleRate: HELPER_RATE, level: loudness(samples) } }));
+  });
+  await recordSystemSound(true);
+  sound.close = async () => {
+    onHelperEvent('system', () => {});
+    await recordSystemSound(false);
+  };
+  return sound;
+}
+
+export function loudness(samples) {
+  let sum = 0;
+  for (const s of samples) sum += s * s;
+  return Math.sqrt(sum / samples.length);
 }
 
 function decodeSamples(data) {

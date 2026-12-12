@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 export VERSION ARCH STAGE
 VERSION=$(node -p "require('./package.json').version")
 mkdir -p release
-npx neu build --release --embed-resources
+npm run pack
 
 for build in x64:amd64:x86_64 arm64:arm64:aarch64; do
   IFS=: read -r name ARCH machine <<< "$build"

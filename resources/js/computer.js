@@ -1,7 +1,9 @@
 import { getSettings } from './config.js';
 import { pointAt } from './cursor.js';
+import { pointInPicture } from './features/vision.js';
 import { t } from './i18n.js';
 import { click, moveMouse, pressKeys, screenElements, scroll, typeText } from './native.js';
+import { openApp } from './system.js';
 
 export const SCREEN_MARK = 'SCREEN NOW: ';
 
@@ -99,6 +101,8 @@ function match(elements, target) {
 }
 
 async function locate(target) {
+  const point = pointInPicture(target);
+  if (point) return point;
   const started = performance.now();
   for (let attempt = 0; ; attempt++) {
     const found = match((await readScreen(attempt % 2 === 1)).elements, target);
@@ -109,13 +113,13 @@ async function locate(target) {
 }
 
 export async function previewSteps(steps = []) {
-  const first = steps.find((s) => s.target && s.do !== 'wait');
-  const element = first && match(current?.elements ?? [], first.target);
+  const first = steps.find((s) => s.target && s.do in CLICKS);
+  const element = first && (pointInPicture(first.target) ?? match(current?.elements ?? [], first.target));
   if (element) await pointAt(element.x, element.y, pace().glide);
 }
 
 const CLICKS = { click: ['left', 1], double_click: ['left', 2], right_click: ['right', 1] };
-export const STEP_KINDS = [...Object.keys(CLICKS), 'type', 'keys', 'scroll', 'wait'];
+export const STEP_KINDS = [...Object.keys(CLICKS), 'type', 'keys', 'scroll', 'wait', 'open'];
 
 export function describeSteps(steps = []) {
   const nameOf = (target = '') => (/^#\d+$/.test(target) ? listed[Number(target.slice(1)) - 1]?.name || target : target);
@@ -145,6 +149,11 @@ export async function runSteps(steps = [], signal) {
   return `All ${steps.length} steps done.${unchanged && onlyClicks ? ' The screen looks the same as before.' : ''}\n${describe(current)}`;
 }
 
+async function bringForward(app) {
+  if (normalize((await screenElements()).window).includes(normalize(app))) return;
+  await openAndLook(app, () => openApp(app));
+}
+
 async function runStep({ do: kind, target, text = '', amount }) {
   const { glide, pause, key } = pace();
   if (kind in CLICKS || (kind === 'scroll' && target)) {
@@ -158,6 +167,7 @@ async function runStep({ do: kind, target, text = '', amount }) {
   else if (kind === 'type') await typeText(text, key);
   else if (kind === 'keys') await pressKeys(text);
   else if (kind === 'scroll') await scroll(Math.round(amount || -3));
+  else if (kind === 'open') await bringForward(target);
   else if (kind === 'wait') await sleep(Math.min(MAX_WAIT_S, Math.max(0, amount || 1)) * 1000);
   else return `there is no step called "${kind}".`;
 

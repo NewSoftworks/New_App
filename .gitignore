@@ -3,6 +3,7 @@ bin/
 .tmp/
 resources/js/neutralino.js
 resources/js/neutralino.d.ts
+resources/app.js
 resources/vendor/
 resources/models/
 

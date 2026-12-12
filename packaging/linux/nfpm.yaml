@@ -43,6 +43,8 @@ overrides:
       - xdg-utils
       - libgtk-3-bin
       - curl
+    recommends:
+      - gir1.2-secret-1
   rpm:
     depends:
       - (webkit2gtk4.1 or webkit2gtk4.0)
@@ -59,3 +61,5 @@ overrides:
       - xprop
       - xdg-utils
       - curl
+    recommends:
+      - libsecret

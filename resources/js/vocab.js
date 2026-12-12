@@ -1,6 +1,8 @@
+import { readAsset } from './files.js';
+
 let dictionary = null;
 
-const load = () => (dictionary ??= fetch('/models/words.txt').then(async (res) => new Set((await res.text()).split('\n'))));
+const load = () => (dictionary ??= readAsset('/models/words.txt').then((text) => new Set(text.split('\n'))));
 
 export async function unknownWords(phrases) {
   const words = await load();

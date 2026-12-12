@@ -1,5 +1,6 @@
 import base64
 import ctypes
+import http.server
 import json
 import os
 import pathlib
@@ -8,8 +9,11 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 
 os.environ['GDK_BACKEND'] = 'x11'
 import gi
@@ -17,15 +21,15 @@ import gi
 gi.require_version('Gdk', '3.0')
 gi.require_version('Atspi', '2.0')
 gi.require_version('Gst', '1.0')
-from gi.repository import Atspi, Gdk, Gio, GLib, Gst
+from gi.repository import Atspi, Gdk, GdkPixbuf, Gio, GLib, Gst
 
 APP_PID = int(sys.argv[1])
 TITLE = sys.argv[2]
-SETTINGS_SIZE = (int(sys.argv[3]), int(sys.argv[4]))
 RATE = 16000
 CHUNK_BYTES = 2720
 MAX_ELEMENTS = 400
 READ_SCREEN_SECONDS = 4
+BOTTOM_GAP = 28
 
 Gst.init(None)
 Atspi.set_timeout(800, 800)
@@ -146,17 +150,148 @@ def overlay(args):
     return {'monitor': box, 'work': box, 'dpi': 96 * scale, 'number': number, 'count': len(screens), 'compact': compact}
 
 
-def settings(_):
+def settings(args):
     area, scale = monitors()[0].get_workarea(), monitors()[0].get_scale_factor()
-    width, height = min(SETTINGS_SIZE[0], area.width), min(SETTINGS_SIZE[1], area.height)
-    left, top = area.x + (area.width - width) // 2, area.y + (area.height - height) // 2
+    width, height = min(args['width'], area.width), min(args['height'], area.height)
+    at_bottom = bool(args.get('atBottom'))
+    left = area.x + (area.width - width) // 2
+    top = area.y + (area.height - height - BOTTOM_GAP if at_bottom else (area.height - height) // 2)
     window = own_window.find()
     window.set_states(False, *OVERLAY_STATES)
+    if at_bottom:
+        window.set_states(True, 'ABOVE')
     window.take_input(True)
     window.place(left * scale, top * scale, (left + width) * scale, (top + height) * scale)
     window.finish()
     subprocess.run(['xdotool', 'windowactivate', str(window.id)], capture_output=True)
     return True
+
+
+def fullscreen(_):
+    active = x_property(None, '_NET_ACTIVE_WINDOW')[:1]
+    if not active or active == [0]:
+        return False
+    return '_NET_WM_STATE_FULLSCREEN' in run('xprop', '-id', str(active[0]), '_NET_WM_STATE')
+
+
+CAPTURE_TOOLS = ['grim'], ['gnome-screenshot', '-f'], ['spectacle', '-bnfo']
+
+
+def wayland_picture():
+    with tempfile.TemporaryDirectory() as folder:
+        path = f'{folder}/screen.png'
+        for tool in CAPTURE_TOOLS:
+            try:
+                run(*tool, path)
+                return GdkPixbuf.Pixbuf.new_from_file(path)
+            except (OSError, RuntimeError, GLib.Error):
+                continue
+    raise RuntimeError('This desktop does not let apps see the screen')
+
+
+def screenshot(args):
+    if os.environ.get('XDG_SESSION_TYPE') == 'wayland':
+        picture, scale = wayland_picture(), 1
+        x = y = 0
+    else:
+        place, display = cursor(), Gdk.Display.get_default()
+        monitor = monitors()[0]
+        for candidate in monitors():
+            area, factor = candidate.get_geometry(), candidate.get_scale_factor()
+            if area.x * factor <= place['x'] < (area.x + area.width) * factor and area.y * factor <= place['y'] < (area.y + area.height) * factor:
+                monitor = candidate
+        area, scale = monitor.get_geometry(), monitor.get_scale_factor()
+        picture = Gdk.pixbuf_get_from_window(display.get_default_screen().get_root_window(), area.x, area.y, area.width, area.height)
+        x, y = area.x * scale, area.y * scale
+    width, height = picture.get_width(), picture.get_height()
+    ratio = min(1, args['maxWidth'] / width)
+    small = picture.scale_simple(round(width * ratio), round(height * ratio), GdkPixbuf.InterpType.BILINEAR)
+    _, data = small.save_to_bufferv('jpeg', ['quality'], ['75'])
+    real = (width, height) if scale == 1 else (area.width * scale, area.height * scale)
+    return {'image': base64.b64encode(data).decode(), 'x': x, 'y': y, 'width': real[0], 'height': real[1]}
+
+
+class KeyEvent(ctypes.Structure):
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
+                ('window', ctypes.c_ulong), ('root', ctypes.c_ulong), ('subwindow', ctypes.c_ulong), ('time', ctypes.c_ulong),
+                ('x', ctypes.c_int), ('y', ctypes.c_int), ('x_root', ctypes.c_int), ('y_root', ctypes.c_int),
+                ('state', ctypes.c_uint), ('keycode', ctypes.c_uint), ('same_screen', ctypes.c_int), ('rest', ctypes.c_long * 24)]
+
+
+class Hotkeys:
+    KEY_PRESS, ASYNCHRONOUS = 2, 1
+    MODIFIERS = {'shift': 1, 'ctrl': 4, 'alt': 8, 'win': 64}
+    LOCKS = 0, 2, 16, 18
+
+    def __init__(self):
+        self.x11 = ctypes.CDLL('libX11.so.6')
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XDefaultRootWindow.restype = self.x11.XStringToKeysym.restype = ctypes.c_ulong
+        self.display = ctypes.c_void_p(self.x11.XOpenDisplay(None))
+        self.root = ctypes.c_ulong(self.x11.XDefaultRootWindow(self.display))
+        self.lock = threading.Lock()
+        self.grabbed = {}
+        self.refused = False
+        self.on_error = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(self.note_error)
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def note_error(self, *_):
+        self.refused = True
+        return 0
+
+    def parse(self, combo):
+        *held, key = combo.split('+')
+        name = re.sub(r'^f(\d+)$', r'F\1', KEYS.get(key, key))
+        code = self.x11.XKeysymToKeycode(self.display, ctypes.c_ulong(self.x11.XStringToKeysym(name.encode())))
+        return code & 0xff, sum(self.MODIFIERS[part] for part in held)
+
+    def set(self, args):
+        refused = []
+        with self.lock:
+            for code, modifiers in self.grabbed:
+                for extra in self.LOCKS:
+                    self.x11.XUngrabKey(self.display, code, modifiers | extra, self.root)
+            self.grabbed = {}
+            self.x11.XSync(self.display, 0)
+            before = self.x11.XSetErrorHandler(self.on_error)
+            for name, combo in zip(args['names'], args['combos']):
+                code, modifiers = self.parse(combo)
+                self.refused = not code
+                for extra in self.LOCKS if code else ():
+                    self.x11.XGrabKey(self.display, code, modifiers | extra, self.root, 1, self.ASYNCHRONOUS, self.ASYNCHRONOUS)
+                self.x11.XSync(self.display, 0)
+                if self.refused:
+                    refused.append(name)
+                else:
+                    self.grabbed[code, modifiers] = name
+            self.x11.XSetErrorHandler(own_window.ignore_errors)
+        return refused
+
+    def modifiers_held(self):
+        numbers = [ctypes.c_ulong() for _ in range(2)] + [ctypes.c_int() for _ in range(4)]
+        mask = ctypes.c_uint()
+        self.x11.XQueryPointer(self.display, self.root, *(ctypes.byref(number) for number in numbers), ctypes.byref(mask))
+        return mask.value & sum(self.MODIFIERS.values())
+
+    def listen(self):
+        event = KeyEvent()
+        while True:
+            time.sleep(0.03)
+            name = None
+            with self.lock:
+                while self.x11.XPending(self.display):
+                    self.x11.XNextEvent(self.display, ctypes.byref(event))
+                    if event.type == self.KEY_PRESS:
+                        name = self.grabbed.get((event.keycode, event.state & sum(self.MODIFIERS.values())))
+            if not name:
+                continue
+            until = time.monotonic() + 2
+            while time.monotonic() < until:
+                with self.lock:
+                    if not self.modifiers_held():
+                        break
+                time.sleep(0.015)
+            send('hotkey', encode(name))
 
 
 def cursor(_=None):
@@ -288,7 +423,7 @@ def elements(args):
     return {'window': name or (window.get_name() if window else ''), 'elements': found}
 
 
-recorder = None
+recorders = {}
 
 
 def microphones(_):
@@ -297,33 +432,178 @@ def microphones(_):
     return [{'deviceId': name, 'label': label} for name, label in pairs if not name.endswith('.monitor')]
 
 
-def stop_recording(_=None):
-    global recorder
-    if recorder:
-        recorder.terminate()
-        recorder = None
+def stop_source(event):
+    source = recorders.pop(event, None)
+    if source:
+        source.terminate()
     return True
 
 
-def record(args):
-    global recorder
-    stop_recording()
+def start_source(event, device):
+    stop_source(event)
     command = ['parec', '--format=s16le', f'--rate={RATE}', '--channels=1', '--latency-msec=60']
-    if args['id']:
-        command.append(f"--device={args['id']}")
-    mine = recorder = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if device:
+        command.append(f'--device={device}')
+    mine = recorders[event] = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     started = threading.Event()
 
     def read():
         while chunk := mine.stdout.read(CHUNK_BYTES):
             started.set()
-            if mine is recorder:
-                send('audio', base64.b64encode(chunk).decode())
+            if mine is recorders.get(event):
+                send(event, base64.b64encode(chunk).decode())
 
     threading.Thread(target=read, daemon=True).start()
     if not started.wait(8):
         mine.kill()
-        raise RuntimeError(mine.stderr.read().decode().strip() or 'no sound from the microphone')
+        raise RuntimeError(mine.stderr.read().decode().strip() or 'no sound from this device')
+    return True
+
+
+def record(args):
+    return start_source('audio', args['id'])
+
+
+def stop_recording(_=None):
+    return stop_source('audio')
+
+
+def record_system(args):
+    return start_source('system', '@DEFAULT_MONITOR@') if args['on'] else stop_source('system')
+
+
+def volume(args):
+    if args.get('percent') is not None:
+        run('pactl', 'set-sink-volume', '@DEFAULT_SINK@', f"{max(0, min(100, int(args['percent'])))}%")
+    return int(re.search(r'(\d+)%', run('pactl', 'get-sink-volume', '@DEFAULT_SINK@'))[1])
+
+
+MEDIA_ACTIONS = {'play': 'Play', 'pause': 'Pause', 'next': 'Next', 'previous': 'Previous'}
+
+
+def media(args):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def ask(name, path, interface, method, parameters=None):
+        return bus.call_sync(name, path, interface, method, parameters, None, Gio.DBusCallFlags.NONE, 3000).unpack()
+
+    def describe(name):
+        path, interface = '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player'
+        values = ask(name, path, 'org.freedesktop.DBus.Properties', 'GetAll', GLib.Variant('(s)', (interface,)))[0]
+        song = values.get('Metadata', {})
+        return {'name': name, 'title': song.get('xesam:title', ''), 'artist': ', '.join(song.get('xesam:artist', [])),
+                'album': song.get('xesam:album', ''), 'app': name.split('.')[3], 'playing': values.get('PlaybackStatus') == 'Playing'}
+
+    names = ask('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames')[0]
+    players = [describe(name) for name in names if name.startswith('org.mpris.MediaPlayer2.')]
+    if not players:
+        return None
+    player = max(players, key=lambda found: found['playing'])
+    if args['action'] in MEDIA_ACTIONS:
+        ask(player['name'], '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', MEDIA_ACTIONS[args['action']])
+        time.sleep(0.7)
+        player = describe(player['name'])
+    return player
+
+
+def keyring():
+    gi.require_version('Secret', '1')
+    from gi.repository import Secret
+    return Secret, Secret.Schema.new('io.github.newsoftworks.new', Secret.SchemaFlags.NONE, {'app': Secret.SchemaAttributeType.STRING})
+
+
+IN_KEYRING = 'keyring'
+
+
+def protect(args):
+    Secret, schema = keyring()
+    if not Secret.password_store_sync(schema, {'app': 'New'}, Secret.COLLECTION_DEFAULT, 'New', args['text'], None):
+        raise RuntimeError('The keyring is not available')
+    return IN_KEYRING
+
+
+def unprotect(_):
+    Secret, schema = keyring()
+    text = Secret.password_lookup_sync(schema, {'app': 'New'}, None)
+    if text is None:
+        raise RuntimeError('The keys of New are not in the keyring')
+    return text
+
+
+def send_request(args):
+    body = args['body'].encode() if args['body'] else None
+    request = urllib.request.Request(args['url'], data=body, headers=args['headers'], method=args['method'])
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return {'status': response.status, 'body': response.read().decode(errors='replace')}
+    except urllib.error.HTTPError as response:
+        return {'status': response.code, 'body': response.read().decode(errors='replace')}
+
+
+class WebServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    running = None
+    answers = {}
+    last_id = 0
+    lock = threading.Lock()
+
+
+class WebRequest(http.server.BaseHTTPRequestHandler):
+    MAX_BODY, WAIT_SECONDS = 100000, 30
+    timeout = 5
+
+    def handle_any(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        if not 0 <= length <= self.MAX_BODY:
+            return
+        body = self.rfile.read(length).decode(errors='replace')
+        with WebServer.lock:
+            WebServer.last_id += 1
+            number = WebServer.last_id
+            ready = WebServer.answers[number] = {'event': threading.Event(), 'status': 504, 'type': 'text/plain', 'body': ''}
+        send('web', encode({'id': number, 'method': self.command, 'path': self.path, 'token': self.headers.get('X-New-Token', ''), 'body': body}))
+        ready['event'].wait(self.WAIT_SECONDS)
+        WebServer.answers.pop(number, None)
+        reply = ready['body'].encode()
+        self.send_response(ready['status'])
+        for name, value in {'Content-Type': f"{ready['type']}; charset=utf-8", 'Content-Length': len(reply), 'Cache-Control': 'no-store',
+                            'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Connection': 'close'}.items():
+            self.send_header(name, str(value))
+        self.end_headers()
+        self.wfile.write(reply)
+
+    do_GET = do_POST = handle_any
+
+    def log_message(self, *_):
+        pass
+
+
+def own_address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(('192.0.2.1', 9))
+            return [probe.getsockname()[0]]
+        except OSError:
+            return []
+
+
+def serve(args):
+    if WebServer.running:
+        WebServer.running.shutdown()
+        WebServer.running.server_close()
+        WebServer.running = None
+    if not args['on']:
+        return True
+    WebServer.running = WebServer(('', args['port']), WebRequest)
+    threading.Thread(target=WebServer.running.serve_forever, daemon=True).start()
+    return own_address()
+
+
+def answer_web(args):
+    waiting = WebServer.answers.get(args['id'])
+    if waiting:
+        waiting.update(status=args['status'], type=args['type'], body=args['body'])
+        waiting['event'].set()
     return True
 
 
@@ -413,11 +693,22 @@ def launch(args):
     return f'Opened {app.get_display_name()}'
 
 
-ON_MAIN_THREAD = {'overlay': overlay, 'settings': settings, 'elements': elements}
+hotkeys = None
+
+
+def set_hotkeys(args):
+    global hotkeys
+    hotkeys = hotkeys or Hotkeys()
+    return hotkeys.set(args)
+
+
+ON_MAIN_THREAD = {'overlay': overlay, 'settings': settings, 'elements': elements, 'hotkeys': set_hotkeys, 'screenshot': screenshot}
 ON_OWN_THREAD = {
     'cursor': cursor, 'move': move, 'click': click, 'scroll': scroll, 'type': type_text, 'keys': press_keys,
     'microphones': microphones, 'record': record, 'stopRecording': stop_recording, 'voices': voices, 'synthesize': synthesize,
     'openSound': open_sound, 'playSound': play_sound, 'pauseSound': pause_sound, 'waitForPage': wait_for_page, 'launch': launch,
+    'fullscreen': fullscreen, 'recordSystem': record_system, 'volume': volume, 'media': media, 'protect': protect, 'unprotect': unprotect,
+    'send': send_request, 'serve': serve, 'answer': answer_web,
 }
 
 
@@ -444,7 +735,8 @@ def read_requests(loop):
         else:
             action = ON_OWN_THREAD.get(command) or unknown(command)
             threading.Thread(target=answer, args=(action, number, args), daemon=True).start()
-    stop_recording()
+    for event in list(recorders):
+        stop_source(event)
     loop.quit()
 
 
