@@ -6,11 +6,11 @@ import { runSetup } from './setup.js';
 import { createTray } from './tray.js';
 import { onReopen, setWindowMode } from './native.js';
 import { translatePage } from './i18n.js';
+import { homeFolder, isWindows, platform } from './platform.js';
 
 const listener = new WakeWordListener();
-let windowsName;
-let homeFolder;
-const userName = () => getSettings().name || windowsName;
+let accountName;
+const userName = () => getSettings().name || accountName;
 let inSettings = false;
 let talking = false;
 
@@ -29,7 +29,7 @@ async function openSettings() {
   await Neutralino.window.setDraggableRegion('drag');
   await Neutralino.window.focus();
 
-  const saved = await runSetup({ listener, userName: windowsName });
+  const saved = await runSetup({ listener, userName: accountName });
   if (saved) await saveSettings(saved);
   await startListening();
 
@@ -52,15 +52,14 @@ async function onWake() {
   if (!getSettings().configured) return openSettings();
   talking = true;
   try {
-    await converse({ listener, userName: userName(), homeFolder });
+    await converse({ listener, userName: userName(), homeFolder: await homeFolder() });
   } finally {
     talking = false;
   }
 }
 
 async function getUserName() {
-  const profile = (homeFolder = (await Neutralino.os.getEnv('USERPROFILE')) || '');
-  const name = profile.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  const name = (await homeFolder()).split(/[\\/]/).filter(Boolean).pop() ?? '';
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -69,7 +68,7 @@ async function start() {
   onReopen(openSettings);
   listener.addEventListener('wake', onWake);
 
-  [, windowsName] = await Promise.all([loadConfig(), getUserName()]);
+  [, accountName] = await Promise.all([loadConfig(), getUserName()]);
   await showOverlay();
 
   if (getSettings().configured) await startListening();
@@ -77,6 +76,8 @@ async function start() {
 }
 
 translatePage();
+document.documentElement.toggleAttribute('data-rounded', !isWindows);
+for (const label of document.querySelectorAll('[data-local-voice]')) label.textContent = platform.localVoice;
 Neutralino.init();
 Neutralino.events.on('ready', () => start().catch((err) => logError('start', err)));
 addEventListener('unhandledrejection', (e) => logError('unhandled', e.reason));

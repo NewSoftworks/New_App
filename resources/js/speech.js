@@ -1,6 +1,9 @@
 import { language as systemLanguage, t } from './i18n.js';
 import * as elevenlabs from './elevenlabs.js';
 import * as fish from './fish.js';
+import { localVoices, synthesizeLocally } from './native.js';
+import { dataFolder, isWindows } from './platform.js';
+import { createSound } from './sound.js';
 
 export { systemLanguage };
 
@@ -30,15 +33,23 @@ const audioCache = new Map();
 export function startSpeaking(text, voice, { cache = false, signal } = {}) {
   const spoken = spokenText(text, voice.provider);
   const player =
-    voice.provider === 'windows'
-      ? windowsPlayer(spoken, voice.windowsVoice)
-      : audioPlayer(spoken, () => cloudAudio(spoken, voice, cache));
+    voice.provider !== 'windows'
+      ? audioPlayer(spoken, () => cloudAudio(spoken, voice, cache))
+      : isWindows
+        ? windowsPlayer(spoken, voice.windowsVoice)
+        : audioPlayer(spoken, () => localAudio(spoken, voice.windowsVoice));
   if (signal?.aborted) player.stop();
   signal?.addEventListener('abort', player.stop, { once: true });
   return player;
 }
 
 export const speak = (text, voice, options) => startSpeaking(text, voice, options).done;
+
+async function localAudio(text, voiceName) {
+  const path = `${await dataFolder()}/speech.wav`;
+  await synthesizeLocally(text, (await findVoice(voiceName))?.name ?? '', path);
+  return path;
+}
 
 async function cloudAudio(text, voice, cache) {
   const key = JSON.stringify([voice.provider, voice.elevenVoiceId, voice.fishVoiceId, text]);
@@ -68,40 +79,42 @@ function sentenceStart(text, position) {
 }
 
 function audioPlayer(text, load) {
-  const audio = new Audio();
+  const sound = createSound();
+  let ready = false;
   let paused = false;
   let stopped = false;
   let finish, fail;
   const ended = new Promise((resolve, reject) => ([finish, fail] = [resolve, reject]));
-  audio.onended = finish;
-  audio.onerror = () => fail(new Error(t('playbackError')));
-  const play = () => audio.play().catch((err) => paused || stopped || fail(err));
-  const progress = () => (audio.duration > 0 ? audio.currentTime / audio.duration : 0);
+  sound.onended = finish;
+  sound.onerror = () => fail(new Error(t('playbackError')));
+  const play = () => sound.play().catch((err) => paused || stopped || fail(err));
 
   const run = async () => {
-    const blob = await load();
+    const source = await load();
     if (stopped) return;
-    audio.src = URL.createObjectURL(blob);
+    await sound.open(source);
+    if (stopped) return;
+    ready = true;
     if (!paused) play();
-    await ended.finally(() => URL.revokeObjectURL(audio.src));
+    await ended.finally(sound.close);
   };
 
   return {
     done: run(),
-    said: () => text.slice(0, Math.round(progress() * text.length)),
+    said: () => text.slice(0, Math.round(sound.progress() * text.length)),
     pause() {
       paused = true;
-      audio.pause();
+      if (ready) sound.pause();
     },
     resume() {
       paused = false;
-      if (!audio.src) return;
-      audio.currentTime = (sentenceStart(text, progress() * text.length) / text.length) * audio.duration || 0;
+      if (!ready) return;
+      sound.seek(sentenceStart(text, sound.progress() * text.length) / text.length);
       play();
     },
     stop() {
       stopped = true;
-      audio.pause();
+      if (ready) sound.pause();
       finish();
     },
   };
@@ -150,6 +163,7 @@ function windowsPlayer(text, voiceName) {
 const baseLanguage = (tag) => tag.split('-')[0].toLowerCase();
 
 export async function listLocalVoices() {
+  if (!isWindows) return localVoices();
   const local = () => speechSynthesis.getVoices().filter((v) => v.localService);
   if (local().length) return local();
 

@@ -6,12 +6,13 @@ import { getSettings, saveSettings } from './config.js';
 import { isConnected } from './google.js';
 import { t } from './i18n.js';
 import { showStats } from './overlay.js';
+import { platform } from './platform.js';
 import {
   listFolder,
   openApp,
   readClipboard,
   readTextFile,
-  runPowerShell,
+  runCommand,
   writeClipboard,
   writeTextFile,
 } from './system.js';
@@ -32,13 +33,12 @@ const TOOLS = [
   {
     name: 'run_command',
     permission: 'commands',
-    description:
-      'Run a Windows PowerShell 5.1 command in the user\'s home folder and get its output. Use it for anything the other tools cannot do.',
-    params: { command: string('The PowerShell command or script.') },
+    description: `Run a command with ${platform.shell} in the user's home folder and get its output. Use it for anything the other tools cannot do.`,
+    params: { command: string('The command or script.') },
     action: () => t('actRunCommand'),
     detail: (a) => a.command,
     run: async (a) => {
-      const { code, output } = await runPowerShell(a.command);
+      const { code, output } = await runCommand(a.command);
       return `Exit code ${code}\n${output || '(no output)'}`;
     },
   },
@@ -76,7 +76,7 @@ const TOOLS = [
   {
     name: 'open_app',
     permission: 'apps',
-    description: 'Open an app by its name as in the Start menu (for example "Spotify"), or a file, folder or web address.',
+    description: 'Open an app by its name (for example "Spotify"), or a file, folder or web address.',
     params: { target: string('App name, path or URL.') },
     action: (a) => t('actOpenApp', { name: a.target }),
     detail: (a) => a.target,
@@ -108,7 +108,7 @@ const TOOLS = [
           properties: {
             do: { type: 'string', enum: STEP_KINDS },
             target: string('For clicks and scroll: an element number like "#12", or its name. It may appear only after an earlier step.'),
-            text: string('For type: the text (a newline presses Enter). For keys: a shortcut like "enter", "ctrl+k", "alt+tab", "win+d", "volumeup".'),
+            text: string('For type: the text (a newline presses Enter). For keys: a shortcut like "enter", "ctrl+k", "alt+tab", "win+d", "volumeup". On a Mac use cmd, like "cmd+c".'),
             amount: { type: 'number', description: 'For scroll: wheel notches, negative is down. For wait: seconds.' },
           },
           required: ['do'],

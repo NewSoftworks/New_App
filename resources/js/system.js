@@ -1,3 +1,6 @@
+import { launchApp } from './native.js';
+import { bytesToBase64, homeFolder, isWindows, psString, shString } from './platform.js';
+
 const COMMAND_TIMEOUT_MS = 120000;
 const MAX_OUTPUT = 8000;
 
@@ -16,19 +19,27 @@ function listen() {
   });
 }
 
-export async function runPowerShell(script, { timeoutMs = COMMAND_TIMEOUT_MS, maxOutput = MAX_OUTPUT } = {}) {
+function powerShell(script) {
   const full = [
     "$ProgressPreference = 'SilentlyContinue'",
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
     'Set-Location $env:USERPROFILE',
     script,
   ].join('\n');
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${utf16Base64(full)}`;
+}
 
+function unixShell(script) {
+  const full = `PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"; cd ~\n${script}`;
+  return `exec sh -c "$(echo ${bytesToBase64(new TextEncoder().encode(full))} | base64 --decode)"`;
+}
+
+export async function runCommand(script, { timeoutMs = COMMAND_TIMEOUT_MS, maxOutput = MAX_OUTPUT } = {}) {
   listen();
   spawning++;
   let process;
   try {
-    process = await Neutralino.os.spawnProcess(`powershell -NoProfile -NonInteractive -EncodedCommand ${utf16Base64(full)}`);
+    process = await Neutralino.os.spawnProcess((isWindows ? powerShell : unixShell)(script));
   } finally {
     spawning--;
   }
@@ -58,7 +69,8 @@ export async function runPowerShell(script, { timeoutMs = COMMAND_TIMEOUT_MS, ma
 }
 
 export async function openApp(target) {
-  const { output } = await runPowerShell(`
+  if (!isWindows) return launchApp(target);
+  const { output } = await runCommand(`
 $target = ${psString(target)}
 if ($target -match '^[a-z][a-z0-9+.-]*:' -or (Test-Path -LiteralPath $target)) { Start-Process $target; "Opened $target"; return }
 $app = Get-StartApps | Where-Object { $_.Name -like "*$target*" } | Sort-Object { $_.Name.Length } | Select-Object -First 1
@@ -70,16 +82,12 @@ try { Start-Process $target -ErrorAction Stop; "Opened $target" } catch { "Could
 const MAX_FILE_CHARS = 20000;
 const MAX_FOLDER_ENTRIES = 200;
 
-let home = '';
-async function homeFolder() {
-  home ||= await Neutralino.os.getEnv('USERPROFILE');
-  return home;
-}
-
 export async function resolvePath(path) {
   const trimmed = path.trim().replace(/^["']|["']$/g, '');
+  const inHome = trimmed.replace(/^~[\\/]?/, '');
+  if (!isWindows) return trimmed.startsWith('/') ? trimmed : `${await homeFolder()}/${inHome}`;
   if (/^[a-z]:[\\/]/i.test(trimmed) || trimmed.startsWith('\\\\')) return trimmed;
-  return `${await homeFolder()}\\${trimmed.replace(/^~[\\/]?/, '')}`;
+  return `${await homeFolder()}\\${inHome}`;
 }
 
 export async function readTextFile(path) {
@@ -93,7 +101,7 @@ export async function writeTextFile(path, content) {
     await Neutralino.filesystem.writeFile(full, content);
   } catch {
     const folder = full.replace(/[\\/][^\\/]*$/, '');
-    await runPowerShell(`New-Item -ItemType Directory -Force -Path ${psString(folder)} | Out-Null`);
+    await runCommand(isWindows ? `New-Item -ItemType Directory -Force -Path ${psString(folder)} | Out-Null` : `mkdir -p ${shString(folder)}`);
     await Neutralino.filesystem.writeFile(full, content);
   }
   return `Saved ${full}`;
@@ -111,8 +119,6 @@ export async function listFolder(path) {
 
 export const readClipboard = async () => clip((await Neutralino.clipboard.readText()) || '(the clipboard is empty)');
 export const writeClipboard = (text) => Neutralino.clipboard.writeText(text);
-
-export const psString = (text) => `'${String(text).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
 
 const clip = (text, max = MAX_OUTPUT) => (text.length > max ? `${text.slice(0, max)}\n[output cut off here]` : text);
 

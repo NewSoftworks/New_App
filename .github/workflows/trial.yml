@@ -1,0 +1,49 @@
+name: Trial
+on:
+  push:
+    branches: [release-1.0]
+permissions:
+  contents: write
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+  linux:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux, path: release }
+      - run: bash .github/trial/linux.sh
+        continue-on-error: true
+      - run: bash .github/trial/publish.sh linux
+        env: { TOKEN: "${{ github.token }}" }
+        if: always()
+  mac:
+    needs: build
+    if: always()
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: release }
+      - run: bash .github/trial/mac.sh
+        continue-on-error: true
+      - run: bash .github/trial/publish.sh mac
+        env: { TOKEN: "${{ github.token }}" }
+        if: always()
+  windows:
+    needs: build
+    if: always()
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: release }
+      - run: ./.github/trial/windows.ps1
+        continue-on-error: true
+      - run: bash .github/trial/publish.sh windows
+        env: { TOKEN: "${{ github.token }}" }
+        shell: bash
+        if: always()

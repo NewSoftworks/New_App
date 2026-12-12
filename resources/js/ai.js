@@ -3,6 +3,7 @@ import { getHistory, saveHistory } from './config.js';
 import { request } from './http.js';
 import { language, t } from './i18n.js';
 import { VOICE_TAGS } from './speech.js';
+import { isWindows, platform } from './platform.js';
 
 export const AI_PROVIDERS = {
   groq: {
@@ -157,12 +158,12 @@ function systemPrompt({ userName, homeFolder, voiceProvider, team, google, toolN
   const has = (name) => toolNames.includes(name);
   const tags = VOICE_TAGS[voiceProvider];
   return [
-    `You are New, a voice assistant running on ${userName}'s Windows PC. Everything you write is read aloud by a text-to-speech voice.`,
+    `You are New, a voice assistant running on ${userName}'s ${platform.computer}. Everything you write is read aloud by a text-to-speech voice.`,
     `The user's system language is ${language}. Reply in the language the user speaks to you, without mixing in English phrases. ${localTime()}`,
     "The user's words come from speech recognition and often contain wrong or odd words. Work out what they most likely meant from the conversation (especially file names, code and technical words) and act on it. Only ask to clarify when you truly cannot guess.",
     'Talk like a friendly, natural person. Keep answers short: one to three sentences unless the user asks for more detail.',
     'Never use em dashes. Never use emojis. Do not use markdown, lists, headings, asterisks or other symbols that sound wrong when read aloud.',
-    `You can act on the PC with your tools, and only these: ${toolNames.join(', ')}. The user's home folder is ${homeFolder}, their desktop is ${homeFolder}\\Desktop.`,
+    `You can act on the PC with your tools, and only these: ${toolNames.join(', ')}. The user's home folder is ${homeFolder}, their desktop is ${homeFolder}${isWindows ? '\\' : '/'}Desktop.`,
     'Before a tool runs, the app shows the user what you are about to do and asks them. So never ask for permission in words: just call the tool. If a result says the user declined, do not try again, just acknowledge it briefly.',
     'Use tools when the user wants something done or needs information you may not have. Keep going until the whole task is done, and only say it is done when a result shows it.',
     has('use_computer') &&
@@ -172,7 +173,7 @@ function systemPrompt({ userName, homeFolder, voiceProvider, team, google, toolN
     has('write_file') &&
       'To change a file, read it with read_file first, then write the whole new version with write_file. You can write code: put it in files (if the user gives no place, make a folder on the desktop). Never read code, commands or file contents aloud; just say in a few words what you did and where.',
     has('run_command') &&
-      'Commands run in Windows PowerShell 5.1. Prefer one command that does the whole job. To run a script for the user to see, open it in a new console window (for example: Start-Process cmd -ArgumentList "/k python script.py").',
+      `Commands run with ${platform.shell}. Prefer one command that does the whole job. To run a script for the user to see, open it in a new console window (for example: ${platform.newConsole}).`,
     has('list_events') &&
       "The user's Google Calendar is connected. Look at the events before changing or deleting one. Say dates and times the way people do.",
     has('youtube_stats') && `The user's YouTube channel${google.channel ? ` ("${google.channel}")` : ''} is connected: use youtube_stats for anything about it, and explain what the numbers mean for them.`,

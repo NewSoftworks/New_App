@@ -54,6 +54,8 @@ body[data-mode='settings'] .agent-cursor { display: none; }
   overflow: hidden;
 }
 
+[data-rounded] .window { border-radius: 14px; }
+
 .bar {
   flex: none;
   display: flex;

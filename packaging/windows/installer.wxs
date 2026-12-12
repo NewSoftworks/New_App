@@ -1,0 +1,33 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="New" Manufacturer="NewSoftworks" Version="$(Version)" UpgradeCode="0E6C2F0B-93C4-4C0B-8D58-5F0E3B7A9D12" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of New is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="NewIcon" SourceFile="dist\new.ico" />
+    <Property Id="ARPPRODUCTICON" Value="NewIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/NewSoftworks/New_App" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="New">
+          <Component Id="App" Guid="5F3D1B52-0E1B-4C0A-9B52-2D6B6A0C7F01">
+            <File Source="dist\hey-new\hey-new-win_x64.exe" Name="New.exe" />
+            <RegistryValue Root="HKCU" Key="Software\NewSoftworks\New" Name="App" Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MenuShortcut" Guid="C8B6E1B4-7B0A-4B8E-8E9D-6A2B3F4C5D02">
+        <Shortcut Id="NewShortcut" Name="New" Target="[INSTALLFOLDER]New.exe" WorkingDirectory="INSTALLFOLDER" Icon="NewIcon" />
+        <RegistryValue Root="HKCU" Key="Software\NewSoftworks\New" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="MenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

@@ -1,11 +1,14 @@
 import { language } from './i18n.js';
-import { psString, runPowerShell } from './system.js';
+import { base64ToBytes, isWindows, psString, shString } from './platform.js';
+import { runCommand } from './system.js';
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const MAX_PAGE_CHARS = 5000;
 const MAX_RESULTS = 10;
 const RESEARCH_CHARS_PER_PAGE = 1500;
 const PARALLEL_DOWNLOADS = 5;
+const DOWNLOAD_TIMEOUT_S = 20;
+const MAX_DOWNLOAD_MB = 3;
 
 const CONDITIONS = {
   0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'freezing fog',
@@ -124,21 +127,30 @@ async function pageText(url, maxChars) {
   };
 }
 
-async function download(url) {
-  const { output } = await runPowerShell(
-    `
+const windowsDownload = (url) => `
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
 try {
-  $res = Invoke-WebRequest -UseBasicParsing -Uri ${psString(url)} -UserAgent ${psString(USER_AGENT)} -TimeoutSec 20
+  $res = Invoke-WebRequest -UseBasicParsing -Uri ${psString(url)} -UserAgent ${psString(USER_AGENT)} -TimeoutSec ${DOWNLOAD_TIMEOUT_S}
   $bytes = $res.RawContentStream.ToArray()
-  if ($bytes.Length -gt 3MB) { $cut = New-Object byte[] 3MB; [Array]::Copy($bytes, $cut, 3MB); $bytes = $cut }
+  if ($bytes.Length -gt ${MAX_DOWNLOAD_MB}MB) { $cut = New-Object byte[] ${MAX_DOWNLOAD_MB}MB; [Array]::Copy($bytes, $cut, ${MAX_DOWNLOAD_MB}MB); $bytes = $cut }
   'B64:' + [Convert]::ToBase64String($bytes)
-} catch { 'ERR:' + $_.Exception.Message }`,
+} catch { 'ERR:' + $_.Exception.Message }`;
+
+const unixDownload = (url) => `
+page=$(mktemp)
+if problem=$(curl -sSfL --max-time ${DOWNLOAD_TIMEOUT_S} -A ${shString(USER_AGENT)} -o "$page" ${shString(url)} 2>&1)
+then printf 'B64:'; head -c ${MAX_DOWNLOAD_MB * 1024 * 1024} "$page" | base64 | tr -d '\\n'
+else printf 'ERR:%s' "$problem"; fi
+rm -f "$page"`;
+
+async function download(url) {
+  const { output } = await runCommand(
+    (isWindows ? windowsDownload : unixDownload)(url),
     { timeoutMs: 30000, maxOutput: 5_000_000 },
   );
   const line = output.split(/\r?\n/).find((l) => l.startsWith('B64:') || l.startsWith('ERR:'));
   if (!line || line.startsWith('ERR:')) throw new Error(line?.slice(4).trim() || `Could not load ${url}`);
-  return decode(Uint8Array.from(atob(line.slice(4)), (c) => c.charCodeAt(0)));
+  return decode(base64ToBytes(line.slice(4)));
 }
 
 function decode(bytes) {

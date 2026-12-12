@@ -8,6 +8,7 @@ resources/models/
 
 dist/
 build/
+release/
 
 config.json
 log.txt

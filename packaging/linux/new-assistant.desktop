@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=New
+Comment=Voice assistant: say "Hey New" and talk
+Comment[fr]=Assistant vocal : dis « Hey New » et parle
+Exec=new-assistant
+Icon=new-assistant
+Terminal=false
+Categories=Utility;

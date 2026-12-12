@@ -1,7 +1,9 @@
 import { getSettings } from './config.js';
 import { request } from './http.js';
 import { t } from './i18n.js';
-import { psString, runPowerShell } from './system.js';
+import { waitForPage } from './native.js';
+import { isWindows, psString } from './platform.js';
+import { openApp, runCommand } from './system.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SCOPES = [
@@ -48,7 +50,12 @@ export async function signIn({ clientId, clientSecret }) {
 
 async function waitForRedirect(port, address) {
   const page = `<meta charset="utf-8"><body style="font:600 20px sans-serif;background:#1c1c1e;color:#f5f5f7;display:grid;place-items:center;height:90vh">${t('googleDone')}`;
-  const { output } = await runPowerShell(
+  if (!isWindows) {
+    const query = waitForPage(port, page, SIGN_IN_TIMEOUT_S);
+    await openApp(address);
+    return query;
+  }
+  const { output } = await runCommand(
     `
 $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, ${port})
 $listener.Start()

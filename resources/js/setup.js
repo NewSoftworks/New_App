@@ -1,4 +1,5 @@
-import { closePhrases, listMicrophones, parsePhrases } from './wakeword.js';
+import { listMicrophones } from './microphone.js';
+import { closePhrases, parsePhrases } from './wakeword.js';
 import { unknownWords } from './vocab.js';
 import { PERMISSIONS } from './tools.js';
 import { listLocalVoices, pickDefaultVoice, speak } from './speech.js';
