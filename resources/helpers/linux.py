@@ -263,11 +263,13 @@ def elements(args):
     name = subprocess.run(['xdotool', 'getactivewindow', 'getwindowname'], capture_output=True, text=True).stdout.strip()
     window = front_window()
     found = []
-    from_parent = bool(window) and is_gtk4(window)
-    waiting = [(window, *(inner_origin() if from_parent else (0, 0)))] if window else []
+    in_window = bool(window) and is_gtk4(window)
+    left, top = inner_origin() if in_window else (0, 0)
+    coordinates = Atspi.CoordType.WINDOW if in_window else Atspi.CoordType.SCREEN
+    waiting = [window] if window else []
     until = time.monotonic() + READ_SCREEN_SECONDS
     while waiting and len(found) < MAX_ELEMENTS and time.monotonic() < until:
-        node, left, top = waiting.pop(0)
+        node = waiting.pop(0)
         try:
             states = node.get_state_set()
             if node is not window and not states.contains(Atspi.StateType.SHOWING):
@@ -276,13 +278,11 @@ def elements(args):
             kind = ROLES.get(role) or ('Text' if args['withText'] and role in TEXT_ROLES else None)
             if role == Atspi.Role.TEXT and states.contains(Atspi.StateType.EDITABLE):
                 kind = 'Edit'
-            component = node.get_component_iface()
-            box = component.get_extents(Atspi.CoordType.SCREEN) if component else None
-            x, y = (left + box.x, top + box.y) if box else (left, top)
-            if box and kind and (label or kind == 'Edit') and box.width > 1 and box.height > 1:
-                found.append({'name': label, 'type': kind, 'x': x + box.width // 2, 'y': y + box.height // 2})
-            origin = (x, y) if from_parent and node is not window else (left, top)
-            waiting.extend((child, *origin) for child in children(node))
+            waiting.extend(children(node))
+            if kind and (label or kind == 'Edit'):
+                box = node.get_component_iface().get_extents(coordinates)
+                if box.width > 1 and box.height > 1:
+                    found.append({'name': label, 'type': kind, 'x': left + box.x + box.width // 2, 'y': top + box.y + box.height // 2})
         except (GLib.Error, AttributeError):
             continue
     return {'window': name or (window.get_name() if window else ''), 'elements': found}
